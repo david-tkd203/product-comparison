@@ -135,7 +135,7 @@ def generate_boleta_pdf(order_data):
     emisor_elements.append(Paragraph("<b>SIYASH PERFUMERÍA</b>", style_emisor_title))
     emisor_elements.append(Paragraph("Venta de Perfumes Originales por Mayor y Detalle", style_emisor_sub))
     emisor_elements.append(Paragraph("Santiago de Chile &bull; contacto@siyash.cl &bull; www.siyash.cl", style_emisor_sub))
-    emisor_elements.append(Paragraph("Atención al Cliente: +56 9 3223 8816", style_emisor_sub))
+    emisor_elements.append(Paragraph("Atención al Cliente: +56 9 6667 7525 &bull; Instagram: @siyash.cl", style_emisor_sub))
 
     # Recuadro comercial derecho (Monocromático sobrio)
     box_content = [

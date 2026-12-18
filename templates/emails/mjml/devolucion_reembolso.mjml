@@ -89,7 +89,7 @@
         <mj-text font-size="11px" color="#797979" line-height="18px">
           &bull; <strong>Transferencias bancarias:</strong> El abono suele verse reflejado en un plazo de 24 a 48 horas hábiles bancarias.<br/>
           &bull; <strong>Tarjetas de crédito o débito:</strong> El plazo de reversa depende exclusivamente del banco emisor de tu tarjeta (habitualmente entre 3 y 10 días hábiles).<br/>
-          &bull; Ante cualquier consulta, nuestro canal de WhatsApp (+56 9 3223 8816) te atenderá con gusto indicando tu orden.
+          &bull; Ante cualquier consulta, nuestro canal de WhatsApp (<a href="https://wa.me/56966677525" style="color: #000000; font-weight: 500; text-decoration: underline;">+56 9 6667 7525</a>) te atenderá con gusto indicando tu orden.
         </mj-text>
       </mj-column>
     </mj-section>
@@ -100,7 +100,7 @@
         <mj-image src="https://siyash.cl/static/img/LogoSiyash-02-t.png" alt="Siyash Perfumería" width="95px" align="center" padding="0 0 10px 0" href="https://siyash.cl/" />
         <mj-text align="center" font-size="10px" color="#a8a8a8" padding-top="2px" line-height="16px">
           Venta de Perfumes Originales por Mayor y Detalle &bull; Envíos a todo Chile<br/>
-          Santiago de Chile &bull; contacto@siyash.cl &bull; WhatsApp +56 9 3223 8816
+          Santiago de Chile &bull; contacto@siyash.cl &bull; <a href="https://wa.me/56966677525" style="color: #a8a8a8; text-decoration: none;">WhatsApp +56 9 6667 7525</a> &bull; <a href="https://www.instagram.com/siyash.cl/" style="color: #a8a8a8; text-decoration: none;">Instagram @siyash.cl</a>
         </mj-text>
         <mj-divider border-width="1px" border-style="solid" border-color="#2d2d2e" width="50%" padding="12px 0" />
         <mj-text align="center" font-size="9px" color="#797979" line-height="14px">

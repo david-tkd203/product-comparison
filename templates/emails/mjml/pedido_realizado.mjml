@@ -145,7 +145,7 @@
       <mj-column width="100%">
         <mj-image src="https://siyash.cl/static/img/LogoSiyash-02-t.png" alt="Siyash Perfumería" width="95px" align="center" padding="0 0 10px 0" href="https://siyash.cl/" />
         <mj-text align="center" font-size="10px" color="#a8a8a8" padding-top="2px" line-height="16px">
-          Santiago de Chile &bull; contacto@siyash.cl &bull; WhatsApp +56 9 3223 8816
+          Santiago de Chile &bull; contacto@siyash.cl &bull; <a href="https://wa.me/56966677525" style="color: #a8a8a8; text-decoration: none;">WhatsApp +56 9 6667 7525</a> &bull; <a href="https://www.instagram.com/siyash.cl/" style="color: #a8a8a8; text-decoration: none;">Instagram @siyash.cl</a>
         </mj-text>
         <mj-divider border-width="1px" border-style="solid" border-color="#2d2d2e" width="50%" padding="12px 0" />
         <mj-text align="center" font-size="9px" color="#797979">
