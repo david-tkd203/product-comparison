@@ -4,7 +4,7 @@ import threading
 import time
 from datetime import datetime
 import urllib.parse
-from flask import Blueprint, current_app, render_template, request, jsonify, session
+from flask import Blueprint, current_app, render_template, request, jsonify, session, flash, redirect, url_for
 from .. import csrf, limiter
 
 from ..db import get_db
@@ -168,10 +168,44 @@ def tienda_home():
                    WHERE is_active = 1 AND stock > 0 AND aroma_family IS NOT NULL
                    GROUP BY aroma_family ORDER BY n DESC''')
     familias = cur.fetchall()
+
+    home_reviews = []
+    reviews_total = 0
+    reviews_avg = 0.0
+    try:
+        cur.execute('''
+            SELECT id, product_sku, product_nombre, autor_nombre, autor_ciudad,
+                   rating, titulo, comentario, is_verified, created_at
+            FROM reviews
+            WHERE is_visible = 1
+            ORDER BY created_at DESC
+            LIMIT 6
+        ''')
+        raw_reviews = cur.fetchall() or []
+        home_reviews = [r for r in raw_reviews if isinstance(r, dict) and 'autor_nombre' in r and 'rating' in r]
+
+        cur.execute('''
+            SELECT COUNT(*) AS cnt, ROUND(AVG(rating), 1) AS avg_rating
+            FROM reviews
+            WHERE is_visible = 1
+        ''')
+        rev_stats = cur.fetchone() or {}
+        if isinstance(rev_stats, dict) and 'avg_rating' in rev_stats:
+            reviews_total = int(rev_stats.get('cnt') or 0)
+            reviews_avg = float(rev_stats.get('avg_rating') or 0)
+        elif home_reviews:
+            reviews_total = len(home_reviews)
+            reviews_avg = round(sum(int(r['rating']) for r in home_reviews) / len(home_reviews), 1)
+    except Exception:
+        home_reviews = []
+        reviews_total = 0
+        reviews_avg = 0.0
     
     html = render_template('tienda/home.html', destacados=destacados,
                            total=total, n_hombre=n_hombre, n_mujer=n_mujer,
-                           n_unisex=n_unisex, marcas=marcas, familias=familias)
+                           n_unisex=n_unisex, marcas=marcas, familias=familias,
+                           home_reviews=home_reviews, reviews_total=reviews_total,
+                           reviews_avg=reviews_avg)
     _HOME_CACHE = {'time': now, 'html': html}
     return html
 
@@ -382,7 +416,32 @@ def tienda_producto(sku):
         relacionados.extend(cur.fetchall())
     _enrich_products(relacionados)
 
-    return render_template('tienda/producto.html', p=product, relacionados=relacionados)
+    product_reviews = []
+    prod_reviews_total = 0
+    prod_reviews_avg = 0.0
+    try:
+        cur.execute('''
+            SELECT id, product_sku, product_nombre, autor_nombre, autor_ciudad,
+                   rating, titulo, comentario, is_verified, created_at
+            FROM reviews
+            WHERE LOWER(product_sku) = LOWER(%s) AND is_visible = 1
+            ORDER BY created_at DESC
+            LIMIT 30
+        ''', [product['sku']])
+        raw_prod_reviews = cur.fetchall() or []
+        product_reviews = [r for r in raw_prod_reviews if isinstance(r, dict) and 'autor_nombre' in r and 'rating' in r]
+        prod_reviews_total = len(product_reviews)
+        if prod_reviews_total > 0:
+            prod_reviews_avg = round(sum(int(r['rating']) for r in product_reviews) / prod_reviews_total, 1)
+    except Exception:
+        product_reviews = []
+        prod_reviews_total = 0
+        prod_reviews_avg = 0.0
+
+    return render_template('tienda/producto.html', p=product, relacionados=relacionados,
+                           product_reviews=product_reviews,
+                           prod_reviews_total=prod_reviews_total,
+                           prod_reviews_avg=prod_reviews_avg)
 
 @store_bp.route('/api/search')
 def api_search():
@@ -1272,4 +1331,383 @@ def shopify_webhook_refund_created():
         'refund_status': immediate_status,
         'refund_amount': immediate_amount,
     })
+
+
+# ==============================================================================
+# RESEÑAS PÚBLICAS & INVITACIONES SIN CUENTA
+# ==============================================================================
+
+def _check_review_invite(invite):
+    if not invite:
+        return False, 'Este enlace de invitación no existe o ya no está disponible.'
+    if int(invite.get('is_active') or 0) != 1:
+        return False, 'Este enlace de invitación fue desactivado.'
+    max_uses = int(invite.get('max_uses') if invite.get('max_uses') is not None else 1)
+    uses_count = int(invite.get('uses_count') or 0)
+    if max_uses > 0 and uses_count >= max_uses:
+        return False, 'Este enlace de invitación ya fue utilizado.'
+    return True, None
+
+
+def _get_active_products_for_reviews(cur):
+    try:
+        cur.execute('''
+            SELECT sku, nombre, linea
+            FROM products
+            WHERE is_active = 1
+            ORDER BY linea, nombre
+            LIMIT 500
+        ''')
+        return cur.fetchall() or []
+    except Exception:
+        return []
+
+
+@store_bp.route('/resenas', methods=['GET'])
+def tienda_resenas():
+    rating_raw = (request.args.get('rating') or '').strip()
+    rating_filter = None
+    if rating_raw:
+        try:
+            r_val = int(rating_raw)
+            if 1 <= r_val <= 5:
+                rating_filter = r_val
+        except ValueError:
+            rating_filter = None
+
+    sku_filter = (request.args.get('sku') or '').strip()
+
+    db = get_db()
+    cur = db.cursor(dictionary=True)
+
+    conds = ['is_visible = 1']
+    params = []
+    if rating_filter is not None:
+        conds.append('rating = %s')
+        params.append(rating_filter)
+    if sku_filter:
+        conds.append('LOWER(product_sku) = LOWER(%s)')
+        params.append(sku_filter)
+
+    cur.execute(f'''
+        SELECT id, product_sku, product_nombre, autor_nombre, autor_ciudad,
+               rating, titulo, comentario, is_verified, source, created_at
+        FROM reviews
+        WHERE {' AND '.join(conds)}
+        ORDER BY created_at DESC, id DESC
+        LIMIT 100
+    ''', params)
+    reviews = cur.fetchall() or []
+
+    rating_dist = {5: 0, 4: 0, 3: 0, 2: 0, 1: 0}
+    cur.execute('''
+        SELECT rating, COUNT(*) AS cnt
+        FROM reviews
+        WHERE is_visible = 1
+        GROUP BY rating
+    ''')
+    dist_rows = cur.fetchall() or []
+    for row in dist_rows:
+        try:
+            r_k = int(row['rating'])
+            if r_k in rating_dist:
+                rating_dist[r_k] = int(row['cnt'] or 0)
+        except (KeyError, TypeError, ValueError):
+            pass
+
+    total_reviews = sum(rating_dist.values())
+    avg_rating = (
+        round(sum(k * v for k, v in rating_dist.items()) / total_reviews, 1)
+        if total_reviews > 0 else 0.0
+    )
+
+    products = _get_active_products_for_reviews(cur)
+
+    return render_template(
+        'tienda/resenas.html',
+        reviews=reviews,
+        total_reviews=total_reviews,
+        avg_rating=avg_rating,
+        rating_dist=rating_dist,
+        products=products,
+        rating_filter=rating_filter,
+        sku_filter=sku_filter,
+    )
+
+
+@store_bp.route('/resenas/crear', methods=['POST'])
+@limiter.limit("10 per hour")
+def tienda_resenas_crear():
+    customer_id = session.get('customer_id')
+    if not customer_id:
+        flash('Debes iniciar sesión para publicar tu reseña.', 'error')
+        return redirect('/cliente/login?next=/resenas')
+
+    db = get_db()
+    cur = db.cursor(dictionary=True)
+
+    next_sku = (request.form.get('next_sku') or '').strip()[:100]
+    redirect_url = '/resenas'
+    if next_sku:
+        cur.execute('SELECT sku FROM products WHERE LOWER(sku) = LOWER(%s) LIMIT 1', [next_sku])
+        next_prod = cur.fetchone()
+        if next_prod and next_prod.get('sku'):
+            redirect_url = f"/producto/{urllib.parse.quote(next_prod['sku'], safe='')}"
+
+    rating_raw = (request.form.get('rating') or '').strip()
+    try:
+        rating = int(rating_raw)
+    except ValueError:
+        rating = 0
+
+    comentario = (request.form.get('comentario') or '').strip()
+    titulo = (request.form.get('titulo') or '').strip()
+    autor_ciudad = (request.form.get('autor_ciudad') or '').strip()
+    autor_nombre = (request.form.get('autor_nombre') or session.get('customer_nombre') or '').strip()
+    product_sku_raw = (request.form.get('product_sku') or '').strip()[:100]
+
+    if rating < 1 or rating > 5:
+        flash('Selecciona una calificación entre 1 y 5 estrellas.', 'error')
+        return redirect(redirect_url)
+    if len(autor_nombre) < 2 or len(autor_nombre) > 200:
+        flash('Ingresa un nombre válido (entre 2 y 200 caracteres).', 'error')
+        return redirect(redirect_url)
+    if len(comentario) < 10 or len(comentario) > 2000:
+        flash('Tu reseña debe tener entre 10 y 2000 caracteres.', 'error')
+        return redirect(redirect_url)
+    if len(titulo) > 200:
+        flash('El título no puede superar los 200 caracteres.', 'error')
+        return redirect(redirect_url)
+    if len(autor_ciudad) > 120:
+        flash('La ciudad no puede superar los 120 caracteres.', 'error')
+        return redirect(redirect_url)
+
+    product_sku = None
+    product_nombre = None
+    if product_sku_raw:
+        cur.execute('SELECT sku, nombre FROM products WHERE LOWER(sku) = LOWER(%s) LIMIT 1', [product_sku_raw])
+        prod_row = cur.fetchone()
+        if prod_row:
+            product_sku = prod_row['sku']
+            product_nombre = prod_row['nombre']
+
+    cur.execute('''
+        SELECT id
+        FROM orders
+        WHERE customer_id = %s
+          AND status != 'cancelado'
+          AND (payment_status = 'pagado' OR status IN ('pagado', 'procesando', 'completado'))
+        ORDER BY id DESC
+        LIMIT 1
+    ''', [customer_id])
+    paid_order = cur.fetchone()
+    is_verified = 1 if paid_order else 0
+    order_id = paid_order['id'] if paid_order else None
+
+    cur.execute('''
+        INSERT INTO reviews
+            (customer_id, invite_id, order_id, product_sku, product_nombre,
+             autor_nombre, autor_ciudad, autor_email, rating, titulo, comentario,
+             is_verified, is_visible, source)
+        VALUES (%s, NULL, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 1, 'registrado')
+    ''', [
+        customer_id,
+        order_id,
+        product_sku,
+        product_nombre,
+        autor_nombre,
+        autor_ciudad or None,
+        session.get('customer_email'),
+        rating,
+        titulo or None,
+        comentario,
+        is_verified,
+    ])
+    if hasattr(db, 'commit'):
+        db.commit()
+
+    clear_store_cache()
+    flash('¡Gracias por compartir tu experiencia! Tu reseña ya está publicada.', 'success')
+    return redirect(redirect_url)
+
+
+@store_bp.route('/resenar/<token>', methods=['GET'])
+def tienda_resenar_invitacion_get(token):
+    clean_token = (token or '').strip()[:64]
+    db = get_db()
+    cur = db.cursor(dictionary=True)
+
+    cur.execute('SELECT * FROM review_invites WHERE token = %s LIMIT 1', [clean_token])
+    invite = cur.fetchone()
+    invite_valid, invalid_reason = _check_review_invite(invite)
+    products = _get_active_products_for_reviews(cur) if invite_valid else []
+
+    return render_template(
+        'tienda/resenar_invitacion.html',
+        invite=invite,
+        invite_valid=invite_valid,
+        invalid_reason=invalid_reason,
+        products=products,
+        submitted=False,
+        form_data={},
+    )
+
+
+@store_bp.route('/resenar/<token>', methods=['POST'])
+@limiter.limit("10 per hour")
+def tienda_resenar_invitacion_post(token):
+    clean_token = (token or '').strip()[:64]
+    db = get_db()
+    cur = db.cursor(dictionary=True)
+
+    cur.execute('SELECT * FROM review_invites WHERE token = %s LIMIT 1', [clean_token])
+    invite = cur.fetchone()
+    invite_valid, invalid_reason = _check_review_invite(invite)
+    if not invite_valid:
+        return render_template(
+            'tienda/resenar_invitacion.html',
+            invite=invite,
+            invite_valid=False,
+            invalid_reason=invalid_reason,
+            products=[],
+            submitted=False,
+            form_data={},
+        )
+
+    autor_nombre = (request.form.get('autor_nombre') or '').strip()
+    autor_ciudad = (request.form.get('autor_ciudad') or '').strip()
+    if 'autor_email' in request.form:
+        autor_email = (request.form.get('autor_email') or '').strip()
+    else:
+        autor_email = (invite.get('email_sugerido') or '').strip()
+    titulo = (request.form.get('titulo') or '').strip()
+    comentario = (request.form.get('comentario') or '').strip()
+    product_sku_raw = (request.form.get('product_sku') or '').strip()[:100]
+    rating_raw = (request.form.get('rating') or '').strip()
+
+    try:
+        rating = int(rating_raw)
+    except ValueError:
+        rating = 0
+
+    form_data = {
+        'autor_nombre': autor_nombre,
+        'autor_ciudad': autor_ciudad,
+        'autor_email': autor_email,
+        'titulo': titulo,
+        'comentario': comentario,
+        'product_sku': product_sku_raw,
+        'rating': rating,
+    }
+
+    error_msg = None
+    if len(autor_nombre) < 2 or len(autor_nombre) > 200:
+        error_msg = 'Por favor ingresa tu nombre (entre 2 y 200 caracteres).'
+    elif rating < 1 or rating > 5:
+        error_msg = 'Por favor selecciona una calificación entre 1 y 5 estrellas.'
+    elif len(comentario) < 10 or len(comentario) > 2000:
+        error_msg = 'Tu comentario debe tener entre 10 y 2000 caracteres.'
+    elif len(titulo) > 200:
+        error_msg = 'El título no puede superar los 200 caracteres.'
+    elif len(autor_ciudad) > 120:
+        error_msg = 'La ciudad no puede superar los 120 caracteres.'
+    elif len(autor_email) > 200:
+        error_msg = 'El correo no puede superar los 200 caracteres.'
+
+    if error_msg:
+        flash(error_msg, 'error')
+        products = _get_active_products_for_reviews(cur)
+        return render_template(
+            'tienda/resenar_invitacion.html',
+            invite=invite,
+            invite_valid=True,
+            invalid_reason=None,
+            products=products,
+            submitted=False,
+            form_data=form_data,
+        ), 400
+
+    product_sku = None
+    product_nombre = None
+    if product_sku_raw:
+        cur.execute('SELECT sku, nombre FROM products WHERE LOWER(sku) = LOWER(%s) LIMIT 1', [product_sku_raw])
+        prod_row = cur.fetchone()
+        if prod_row:
+            product_sku = prod_row['sku']
+            product_nombre = prod_row['nombre']
+        elif invite.get('product_sku') and product_sku_raw.lower() == str(invite['product_sku']).lower():
+            product_sku = invite['product_sku']
+            product_nombre = invite.get('product_nombre')
+
+    max_uses = int(invite.get('max_uses') if invite.get('max_uses') is not None else 1)
+    if max_uses > 0:
+        cur.execute('''
+            UPDATE review_invites
+            SET uses_count = uses_count + 1
+            WHERE id = %s AND is_active = 1 AND uses_count < max_uses
+        ''', [invite['id']])
+    else:
+        cur.execute('''
+            UPDATE review_invites
+            SET uses_count = uses_count + 1
+            WHERE id = %s AND is_active = 1
+        ''', [invite['id']])
+
+    if cur.rowcount == 0:
+        if hasattr(db, 'rollback'):
+            db.rollback()
+        expired_msg = (
+            'Este enlace de invitación ya fue utilizado.'
+            if max_uses > 0 else
+            'Este enlace de invitación se encuentra desactivado.'
+        )
+        return render_template(
+            'tienda/resenar_invitacion.html',
+            invite=invite,
+            invite_valid=False,
+            invalid_reason=expired_msg,
+            products=[],
+            submitted=False,
+            form_data={},
+        )
+
+    cur.execute('''
+        INSERT INTO reviews
+            (customer_id, invite_id, order_id, product_sku, product_nombre,
+             autor_nombre, autor_ciudad, autor_email, rating, titulo, comentario,
+             is_verified, is_visible, source)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 1, 1, 'invitacion')
+    ''', [
+        session.get('customer_id'),
+        invite['id'],
+        invite.get('order_id'),
+        product_sku,
+        product_nombre,
+        autor_nombre,
+        autor_ciudad or None,
+        autor_email or None,
+        rating,
+        titulo or None,
+        comentario,
+    ])
+    if hasattr(db, 'commit'):
+        db.commit()
+
+    clear_store_cache()
+
+    return render_template(
+        'tienda/resenar_invitacion.html',
+        invite=invite,
+        invite_valid=True,
+        invalid_reason=None,
+        products=[],
+        submitted=True,
+        submitted_review={
+            'autor_nombre': autor_nombre,
+            'rating': rating,
+            'product_nombre': product_nombre,
+        },
+        form_data={},
+    )
+
 

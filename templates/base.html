@@ -171,7 +171,7 @@
         </div>
 
         <!-- 5. Marketing & Crecimiento (Dropdown) -->
-        {% set mkt_active = request.path.startswith('/admin/marketing') or request.path.startswith('/admin/comunicados') or request.path.startswith('/admin/premios') or request.path.startswith('/admin/cyber') %}
+        {% set mkt_active = request.path.startswith('/admin/marketing') or request.path.startswith('/admin/comunicados') or request.path.startswith('/admin/premios') or request.path.startswith('/admin/cyber') or request.path.startswith('/admin/resenas') %}
         <div class="relative nav-dropdown">
           <button type="button" onclick="toggleDropdown(this)" class="inline-flex items-center gap-1 px-2.5 lg:px-3 py-1.5 text-xs lg:text-sm font-medium rounded-lg transition-colors whitespace-nowrap {{ 'bg-slate-900 text-white font-semibold shadow-sm' if mkt_active else 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' }}">
             <span>Marketing</span>
@@ -187,6 +187,10 @@
                 <a href="/admin/comunicados" class="flex items-center justify-between px-3.5 py-2 text-xs font-medium transition-colors {{ 'bg-slate-50 text-slate-900 font-semibold' if request.path == '/admin/comunicados' else 'text-slate-600 hover:text-slate-900 hover:bg-slate-50' }}">
                   <span>Comunicados Oficiales</span>
                   {% if request.path == '/admin/comunicados' %}<span class="w-1.5 h-1.5 rounded-full bg-slate-900"></span>{% endif %}
+                </a>
+                <a href="/admin/resenas" class="flex items-center justify-between px-3.5 py-2 text-xs font-medium transition-colors {{ 'bg-slate-50 text-slate-900 font-semibold' if request.path.startswith('/admin/resenas') else 'text-slate-600 hover:text-slate-900 hover:bg-slate-50' }}">
+                  <span>Reseñas de Clientes</span>
+                  {% if request.path.startswith('/admin/resenas') %}<span class="w-1.5 h-1.5 rounded-full bg-slate-900"></span>{% endif %}
                 </a>
               </div>
               <div class="py-1">
@@ -282,6 +286,9 @@
           </a>
           <a href="/admin/comunicados" class="flex items-center justify-between px-3 py-2 text-sm font-medium rounded-lg {{ 'bg-slate-900 text-white font-semibold' if request.path == '/admin/comunicados' else 'text-slate-700 hover:bg-slate-100' }}">
             <span>Comunicados Oficiales</span>
+          </a>
+          <a href="/admin/resenas" class="flex items-center justify-between px-3 py-2 text-sm font-medium rounded-lg {{ 'bg-slate-900 text-white font-semibold' if request.path.startswith('/admin/resenas') else 'text-slate-700 hover:bg-slate-100' }}">
+            <span>Reseñas de Clientes</span>
           </a>
           <a href="/admin/premios" class="flex items-center justify-between px-3 py-2 text-sm font-medium rounded-lg {{ 'bg-slate-900 text-white font-semibold' if request.path == '/admin/premios' else 'text-slate-700 hover:bg-slate-100' }}">
             <span>Club de Premios</span>

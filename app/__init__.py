@@ -73,6 +73,7 @@ def create_app():
             '  <url><loc>https://siyash.cl/perfumes</loc><changefreq>daily</changefreq><priority>0.9</priority></url>',
             '  <url><loc>https://siyash.cl/mujer</loc><changefreq>daily</changefreq><priority>0.8</priority></url>',
             '  <url><loc>https://siyash.cl/hombre</loc><changefreq>daily</changefreq><priority>0.8</priority></url>',
+            '  <url><loc>https://siyash.cl/resenas</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>',
             '  <url><loc>https://siyash.cl/nosotros</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>',
         ]
         for sku in skus:

@@ -149,6 +149,125 @@
     </div>
   </div>
 
+  <!-- Reseñas del Perfume -->
+  <section id="resenas-producto" class="border-t border-brand-100 pt-12 mb-16">
+    <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+      <div>
+        <p class="text-[10px] tracking-widest2 uppercase text-brand-400 mb-2">Opiniones sobre esta fragancia</p>
+        <h2 class="font-serif text-3xl sm:text-4xl text-brand-black">Reseñas de {{ p['nombre'] }}</h2>
+      </div>
+      {% if prod_reviews_total and prod_reviews_total > 0 %}
+      <div class="flex items-center gap-2.5">
+        <div class="flex items-center gap-0.5">
+          {% for i in range(1, 6) %}
+          <svg class="w-4 h-4 {{ 'text-brand-black' if i <= (prod_reviews_avg|round(0, 'floor')|int) else 'text-brand-200' }}" fill="currentColor" viewBox="0 0 20 20">
+            <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/>
+          </svg>
+          {% endfor %}
+        </div>
+        <span class="font-serif text-2xl text-brand-black">{{ "%.1f"|format(prod_reviews_avg) }}</span>
+        <span class="text-[11px] uppercase tracking-widest text-brand-400">({{ prod_reviews_total }})</span>
+      </div>
+      {% endif %}
+    </div>
+
+    {% if product_reviews %}
+    <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-6 mb-10">
+      {% for r in product_reviews %}
+      <article class="bg-brand-50/50 border border-brand-100 p-6 flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <div class="flex items-center gap-0.5" aria-label="{{ r['rating'] }} de 5 estrellas">
+              {% for i in range(1, 6) %}
+              <svg class="w-3.5 h-3.5 {{ 'text-brand-black' if i <= r['rating'] else 'text-brand-200' }}" fill="currentColor" viewBox="0 0 20 20">
+                <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/>
+              </svg>
+              {% endfor %}
+            </div>
+            {% if r.get('is_verified') %}
+            <span class="text-[9px] tracking-widest uppercase px-2 py-0.5 border border-brand-200 text-brand-600 bg-brand-white">Compra verificada</span>
+            {% endif %}
+          </div>
+          {% if r.get('titulo') %}
+          <h3 class="font-serif text-lg text-brand-black mb-2">{{ r['titulo'] }}</h3>
+          {% endif %}
+          <p class="text-sm text-brand-600 font-light leading-relaxed mb-4 whitespace-pre-line">{{ r['comentario'] }}</p>
+        </div>
+        <div class="pt-3 border-t border-brand-100 flex items-center justify-between gap-2">
+          <div>
+            <p class="text-xs font-medium text-brand-black">{{ r['autor_nombre'] }}</p>
+            {% if r.get('autor_ciudad') %}
+            <p class="text-[10px] text-brand-400">{{ r['autor_ciudad'] }}</p>
+            {% endif %}
+          </div>
+          {% if r.get('created_at') %}
+          <span class="text-[10px] font-mono text-brand-400">
+            {{ r['created_at'].strftime('%d/%m/%Y') if r['created_at'] is not string else r['created_at'][:10] }}
+          </span>
+          {% endif %}
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="bg-brand-50/40 border border-brand-100 p-8 text-center mb-8">
+      <p class="font-serif italic text-2xl text-brand-400 mb-1">Aún no hay reseñas para {{ p['nombre'] }}.</p>
+      <p class="text-xs text-brand-500">Sé el primero en compartir cómo huele y se proyecta esta fragancia en tu piel.</p>
+    </div>
+    {% endif %}
+
+    {% if session.get('customer_id') %}
+    <div class="bg-brand-50 border border-brand-100 p-6 sm:p-8">
+      <h3 class="font-serif text-2xl text-brand-black mb-5">Escribe tu reseña sobre {{ p['nombre'] }}</h3>
+      <form method="POST" action="/resenas/crear" class="space-y-4">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="product_sku" value="{{ p['sku'] }}">
+        <input type="hidden" name="next_sku" value="{{ p['sku'] }}">
+        <input type="hidden" name="rating" id="prod-rating-input" value="5">
+
+        <div class="flex items-center gap-1.5" id="star-picker-prod" data-input="prod-rating-input">
+          <span class="text-[10px] tracking-widest uppercase text-brand-500 mr-2">Calificación:</span>
+          {% for i in range(1, 6) %}
+          <button type="button" data-value="{{ i }}" class="star-btn p-0.5 text-brand-black hover:scale-110 transition-transform focus:outline-none" aria-label="{{ i }} estrellas">
+            <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 20 20">
+              <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/>
+            </svg>
+          </button>
+          {% endfor %}
+        </div>
+
+        <div class="grid sm:grid-cols-3 gap-4">
+          <input type="text" name="autor_nombre" required maxlength="200" value="{{ session.get('customer_nombre', '') }}" placeholder="Tu nombre"
+                 class="px-4 py-2.5 bg-brand-white border border-brand-200 text-sm focus:outline-none focus:border-brand-black">
+          <input type="text" name="autor_ciudad" maxlength="120" placeholder="Ciudad / Comuna (opcional)"
+                 class="px-4 py-2.5 bg-brand-white border border-brand-200 text-sm focus:outline-none focus:border-brand-black">
+          <input type="text" name="titulo" maxlength="200" placeholder="Título breve (opcional)"
+                 class="px-4 py-2.5 bg-brand-white border border-brand-200 text-sm focus:outline-none focus:border-brand-black">
+        </div>
+
+        <textarea name="comentario" rows="3" required minlength="10" maxlength="2000"
+                  placeholder="Cuéntanos sobre su fijación, aroma y tu experiencia con Siyash..."
+                  class="w-full px-4 py-2.5 bg-brand-white border border-brand-200 text-sm focus:outline-none focus:border-brand-black"></textarea>
+
+        <div class="flex justify-end">
+          <button type="submit" class="px-7 py-3 bg-brand-black text-brand-white text-[11px] font-medium tracking-widest2 uppercase hover:bg-brand-800 transition-colors">
+            Publicar Reseña
+          </button>
+        </div>
+      </form>
+    </div>
+    {% else %}
+    <div class="flex flex-col sm:flex-row items-center justify-between gap-4 border border-brand-100 bg-brand-50/50 px-6 py-5">
+      <p class="text-xs text-brand-600 text-center sm:text-left">
+        ¿Tienes esta fragancia? <a href="/cliente/login?next=/producto/{{ p['sku'] | urlencode }}" class="underline text-brand-black font-medium hover:text-brand-600">Inicia sesión</a> para publicar tu reseña o revisa todas las opiniones en <a href="/resenas" class="underline text-brand-black font-medium hover:text-brand-600">Reseñas de Clientes</a>.
+      </p>
+      <a href="/cliente/login?next=/producto/{{ p['sku'] | urlencode }}" class="px-5 py-2.5 border border-brand-black text-brand-black text-[10px] tracking-widest2 uppercase hover:bg-brand-black hover:text-brand-white transition-colors shrink-0">
+        Iniciar sesión
+      </a>
+    </div>
+    {% endif %}
+  </section>
+
   <!-- Relacionados -->
   {% if relacionados %}
   <section class="border-t border-brand-100 pt-12">
@@ -181,5 +300,25 @@ function addThisToCart() {
   updateCartBadge();
   openCart();
 }
+(function() {
+  var picker = document.getElementById('star-picker-prod');
+  if (!picker) return;
+  var input = document.getElementById(picker.getAttribute('data-input'));
+  var buttons = picker.querySelectorAll('.star-btn');
+  function paint(val) {
+    input.value = val;
+    buttons.forEach(function(btn) {
+      var v = parseInt(btn.getAttribute('data-value'), 10);
+      btn.classList.toggle('text-brand-black', v <= val);
+      btn.classList.toggle('text-brand-200', v > val);
+    });
+  }
+  buttons.forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      paint(parseInt(btn.getAttribute('data-value'), 10));
+    });
+  });
+  paint(parseInt(input.value || '5', 10));
+})();
 </script>
 {% endblock %}

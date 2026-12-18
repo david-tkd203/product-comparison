@@ -1,0 +1,282 @@
+{% extends "tienda/base.html" %}
+
+{% block title %}Reseñas de Clientes | Siyash Perfumería{% endblock %}
+
+{% block content %}
+<!-- EDITORIAL HEADER -->
+<section class="bg-brand-black text-brand-white pt-28 sm:pt-36 pb-16 sm:pb-20 border-b border-brand-800">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 text-center">
+    <p class="text-[10px] tracking-widest2 uppercase text-brand-300 mb-3">Comunidad Siyash</p>
+    <h1 class="font-serif text-4xl sm:text-6xl text-brand-white mb-4">Reseñas de Clientes</h1>
+    <p class="text-xs sm:text-sm text-brand-300 font-light max-w-xl mx-auto leading-relaxed">
+      Experiencias reales de quienes eligen nuestras fragancias originales en todo Chile.
+    </p>
+  </div>
+</section>
+
+<div class="max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-16">
+  <!-- SUMMARY & RATING DISTRIBUTION -->
+  <div class="grid lg:grid-cols-12 gap-8 pb-12 mb-12 border-b border-brand-100 items-center">
+    <div class="lg:col-span-4 text-center lg:text-left lg:border-r lg:border-brand-100 lg:pr-8">
+      <p class="text-[10px] tracking-widest2 uppercase text-brand-400 mb-2">Calificación promedio</p>
+      <div class="flex items-baseline justify-center lg:justify-start gap-2 mb-3">
+        <span class="font-serif text-6xl text-brand-black leading-none">{{ "%.1f"|format(avg_rating) if total_reviews > 0 else "—" }}</span>
+        <span class="text-sm text-brand-400 font-light">/ 5.0</span>
+      </div>
+      <div class="flex items-center justify-center lg:justify-start gap-1 mb-3" aria-label="Calificación promedio {{ avg_rating }} de 5">
+        {% for i in range(1, 6) %}
+        <svg class="w-4 h-4 {{ 'text-brand-black' if i <= (avg_rating|round(0, 'floor')|int) else 'text-brand-200' }}" fill="currentColor" viewBox="0 0 20 20">
+          <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/>
+        </svg>
+        {% endfor %}
+      </div>
+      <p class="text-xs text-brand-500">
+        {% if total_reviews == 1 %}
+          Basado en 1 opinión verificada
+        {% elif total_reviews > 1 %}
+          Basado en {{ total_reviews }} opiniones publicadas
+        {% else %}
+          Aún no hay reseñas publicadas
+        {% endif %}
+      </p>
+    </div>
+
+    <!-- Star Distribution Bars -->
+    <div class="lg:col-span-5 space-y-2.5">
+      {% for star in [5, 4, 3, 2, 1] %}
+      {% set cnt = rating_dist.get(star, 0) %}
+      {% set pct = ((cnt * 100) / total_reviews)|round(0)|int if total_reviews > 0 else 0 %}
+      <a href="/resenas?rating={{ star }}{% if sku_filter %}&sku={{ sku_filter | urlencode }}{% endif %}" class="group flex items-center gap-3 text-xs hover:opacity-80 transition-opacity">
+        <span class="w-16 text-[10px] tracking-widest uppercase text-brand-600 group-hover:text-brand-black whitespace-nowrap">{{ star }} {{ 'estrella' if star == 1 else 'estrellas' }}</span>
+        <div class="flex-1 h-1.5 bg-brand-100 overflow-hidden">
+          <div class="h-full bg-brand-black transition-all duration-500" style="width: {{ pct }}%"></div>
+        </div>
+        <span class="w-8 text-right text-[11px] font-mono text-brand-500">{{ cnt }}</span>
+      </a>
+      {% endfor %}
+    </div>
+
+    <!-- Filter Controls -->
+    <div class="lg:col-span-3 flex flex-col items-center lg:items-end justify-center gap-3">
+      <p class="text-[10px] tracking-widest2 uppercase text-brand-400">Filtrar por calificación</p>
+      <div class="flex flex-wrap justify-center lg:justify-end gap-1.5">
+        <a href="/resenas{% if sku_filter %}?sku={{ sku_filter | urlencode }}{% endif %}" class="px-3 py-1.5 text-[10px] tracking-widest uppercase border transition-colors {{ 'bg-brand-black text-brand-white border-brand-black' if not rating_filter else 'border-brand-200 text-brand-600 hover:border-brand-black' }}">
+          Todas
+        </a>
+        {% for star in [5, 4, 3, 2, 1] %}
+        <a href="/resenas?rating={{ star }}{% if sku_filter %}&sku={{ sku_filter | urlencode }}{% endif %}" class="px-2.5 py-1.5 text-[10px] tracking-widest uppercase border transition-colors {{ 'bg-brand-black text-brand-white border-brand-black' if rating_filter == star else 'border-brand-200 text-brand-600 hover:border-brand-black' }}">
+          {{ star }}★
+        </a>
+        {% endfor %}
+      </div>
+      {% if sku_filter %}
+      <a href="/resenas{% if rating_filter %}?rating={{ rating_filter }}{% endif %}" class="text-[10px] tracking-widest uppercase text-brand-500 underline hover:text-brand-black">
+        Quitar filtro de perfume ({{ sku_filter }})
+      </a>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- REVIEW SUBMISSION PANEL -->
+  <section class="mb-16">
+    {% if session.get('customer_id') %}
+    <div class="bg-brand-50 border border-brand-100 p-6 sm:p-10">
+      <div class="mb-6">
+        <p class="text-[10px] tracking-widest2 uppercase text-brand-400 mb-1">Tu opinión cuenta</p>
+        <h2 class="font-serif text-2xl sm:text-3xl text-brand-black">Comparte tu experiencia con Siyash</h2>
+      </div>
+
+      <form method="POST" action="/resenas/crear" class="space-y-6">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="rating" id="resena-rating-input" value="5">
+
+        <div>
+          <label class="block text-[10px] tracking-widest uppercase text-brand-600 mb-2 font-medium">Calificación</label>
+          <div class="flex items-center gap-2" id="star-picker-public" data-input="resena-rating-input">
+            {% for i in range(1, 6) %}
+            <button type="button" data-value="{{ i }}" class="star-btn p-1 text-brand-black transition-transform hover:scale-110 focus:outline-none" aria-label="{{ i }} estrellas">
+              <svg class="w-7 h-7" fill="currentColor" viewBox="0 0 20 20">
+                <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/>
+              </svg>
+            </button>
+            {% endfor %}
+            <span id="star-label-public" class="ml-2 text-xs text-brand-500 font-serif italic">Excelente (5/5)</span>
+          </div>
+        </div>
+
+        <div class="grid sm:grid-cols-3 gap-4">
+          <div>
+            <label for="autor_nombre" class="block text-[10px] tracking-widest uppercase text-brand-600 mb-2 font-medium">Tu Nombre</label>
+            <input type="text" id="autor_nombre" name="autor_nombre" required maxlength="200"
+                   value="{{ session.get('customer_nombre', '') }}"
+                   class="w-full px-4 py-3 bg-brand-white border border-brand-200 text-sm text-brand-900 focus:outline-none focus:border-brand-black transition-colors">
+          </div>
+          <div>
+            <label for="autor_ciudad" class="block text-[10px] tracking-widest uppercase text-brand-600 mb-2 font-medium">Ciudad / Comuna (Opcional)</label>
+            <input type="text" id="autor_ciudad" name="autor_ciudad" maxlength="120" placeholder="Ej: Providencia, Santiago"
+                   class="w-full px-4 py-3 bg-brand-white border border-brand-200 text-sm text-brand-900 placeholder-brand-300 focus:outline-none focus:border-brand-black transition-colors">
+          </div>
+          <div>
+            <label for="product_sku" class="block text-[10px] tracking-widest uppercase text-brand-600 mb-2 font-medium">Perfume (Opcional)</label>
+            <select id="product_sku" name="product_sku"
+                    class="w-full px-4 py-3 bg-brand-white border border-brand-200 text-sm text-brand-900 focus:outline-none focus:border-brand-black transition-colors">
+              <option value="">Experiencia general en Siyash</option>
+              {% for prod in products %}
+              <option value="{{ prod['sku'] }}" {{ 'selected' if sku_filter and sku_filter.lower() == prod['sku'].lower() else '' }}>
+                {{ prod['linea'] }} — {{ prod['nombre'] }}
+              </option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label for="titulo" class="block text-[10px] tracking-widest uppercase text-brand-600 mb-2 font-medium">Título breve (Opcional)</label>
+          <input type="text" id="titulo" name="titulo" maxlength="200" placeholder="Ej: Fijación impecable y envío rapidísimo"
+                 class="w-full px-4 py-3 bg-brand-white border border-brand-200 text-sm text-brand-900 placeholder-brand-300 focus:outline-none focus:border-brand-black transition-colors">
+        </div>
+
+        <div>
+          <label for="comentario" class="block text-[10px] tracking-widest uppercase text-brand-600 mb-2 font-medium">Tu Reseña</label>
+          <textarea id="comentario" name="comentario" rows="4" required minlength="10" maxlength="2000"
+                    placeholder="Cuéntanos qué te pareció la fragancia, la presentación y el servicio de entrega..."
+                    class="w-full px-4 py-3 bg-brand-white border border-brand-200 text-sm text-brand-900 placeholder-brand-300 focus:outline-none focus:border-brand-black transition-colors"></textarea>
+        </div>
+
+        <div class="flex justify-end">
+          <button type="submit" class="px-8 py-3.5 bg-brand-black text-brand-white text-xs font-medium tracking-widest2 uppercase hover:bg-brand-800 transition-colors">
+            Publicar Reseña
+          </button>
+        </div>
+      </form>
+    </div>
+    {% else %}
+    <div class="bg-brand-50 border border-brand-100 p-8 sm:p-10 flex flex-col md:flex-row items-center justify-between gap-6">
+      <div class="text-center md:text-left">
+        <p class="text-[10px] tracking-widest2 uppercase text-brand-400 mb-1">¿Compraste en Siyash?</p>
+        <h2 class="font-serif text-2xl sm:text-3xl text-brand-black mb-2">Inicia sesión para dejar tu reseña</h2>
+        <p class="text-xs sm:text-sm text-brand-500 font-light max-w-xl">
+          Si ya tienes cuenta en Club Siyash, inicia sesión para publicar tu opinión. ¿Compraste sin cuenta? Puedes usar el enlace personal de invitación que te enviamos tras tu compra.
+        </p>
+      </div>
+      <div class="flex flex-col sm:flex-row gap-3 shrink-0">
+        <a href="/cliente/login?next=/resenas" class="px-7 py-3.5 bg-brand-black text-brand-white text-[11px] font-medium tracking-widest2 uppercase hover:bg-brand-800 transition-colors text-center">
+          Iniciar Sesión
+        </a>
+        <a href="/cliente/registro" class="px-7 py-3.5 border border-brand-300 text-brand-black text-[11px] font-medium tracking-widest2 uppercase hover:border-brand-black transition-colors text-center">
+          Crear Cuenta
+        </a>
+      </div>
+    </div>
+    {% endif %}
+  </section>
+
+  <!-- REVIEWS GRID -->
+  {% if reviews %}
+  <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+    {% for r in reviews %}
+    <article class="bg-brand-white border border-brand-100 p-6 sm:p-7 flex flex-col justify-between hover:border-brand-300 transition-colors">
+      <div>
+        <div class="flex items-center justify-between gap-2 mb-4">
+          <div class="flex items-center gap-0.5" aria-label="{{ r['rating'] }} de 5 estrellas">
+            {% for i in range(1, 6) %}
+            <svg class="w-3.5 h-3.5 {{ 'text-brand-black' if i <= r['rating'] else 'text-brand-200' }}" fill="currentColor" viewBox="0 0 20 20">
+              <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/>
+            </svg>
+            {% endfor %}
+          </div>
+          {% if r['is_verified'] %}
+          <span class="text-[9px] tracking-widest uppercase px-2 py-0.5 border border-brand-200 text-brand-700 bg-brand-50">
+            Compra verificada
+          </span>
+          {% endif %}
+        </div>
+
+        {% if r.get('titulo') %}
+        <h3 class="font-serif text-xl text-brand-black mb-2 leading-snug">{{ r['titulo'] }}</h3>
+        {% endif %}
+
+        <p class="text-sm text-brand-600 font-light leading-relaxed mb-5 whitespace-pre-line">{{ r['comentario'] }}</p>
+
+        {% if r.get('product_sku') and r.get('product_nombre') %}
+        <div class="mb-5">
+          <a href="/producto/{{ r['product_sku'] | urlencode }}" class="inline-flex items-center gap-1.5 text-[10px] tracking-widest uppercase text-brand-500 hover:text-brand-black border-b border-brand-200 hover:border-brand-black pb-0.5 transition-colors">
+            <span>{{ r['product_nombre'] }}</span>
+            <span>&rarr;</span>
+          </a>
+        </div>
+        {% elif r.get('product_nombre') %}
+        <p class="mb-5 text-[10px] tracking-widest uppercase text-brand-400">{{ r['product_nombre'] }}</p>
+        {% endif %}
+      </div>
+
+      <div class="pt-4 border-t border-brand-100 flex items-end justify-between gap-2">
+        <div>
+          <p class="text-xs font-medium text-brand-black">{{ r['autor_nombre'] }}</p>
+          {% if r.get('autor_ciudad') %}
+          <p class="text-[11px] text-brand-400">{{ r['autor_ciudad'] }}</p>
+          {% endif %}
+        </div>
+        <span class="text-[10px] font-mono text-brand-400">
+          {% if r.get('created_at') %}
+            {{ r['created_at'].strftime('%d/%m/%Y') if r['created_at'] is not string else r['created_at'][:10] }}
+          {% endif %}
+        </span>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="text-center py-20 border border-brand-100 bg-brand-50/40">
+    <p class="font-serif italic text-3xl text-brand-400 mb-3">Aún no hay reseñas para este filtro.</p>
+    <p class="text-xs text-brand-500 mb-6">Sé parte de nuestra comunidad y comparte tu impresión sobre nuestras fragancias.</p>
+    {% if rating_filter or sku_filter %}
+    <a href="/resenas" class="inline-block px-6 py-3 bg-brand-black text-brand-white text-[10px] tracking-widest2 uppercase hover:bg-brand-800 transition-colors">
+      Ver todas las reseñas
+    </a>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function() {
+  var labels = {
+    1: 'Regular (1/5)',
+    2: 'Mejorable (2/5)',
+    3: 'Buena (3/5)',
+    4: 'Muy buena (4/5)',
+    5: 'Excelente (5/5)'
+  };
+  var picker = document.getElementById('star-picker-public');
+  if (!picker) return;
+  var input = document.getElementById(picker.getAttribute('data-input'));
+  var labelEl = document.getElementById('star-label-public');
+  var buttons = picker.querySelectorAll('.star-btn');
+
+  function paint(val) {
+    input.value = val;
+    buttons.forEach(function(btn) {
+      var v = parseInt(btn.getAttribute('data-value'), 10);
+      if (v <= val) {
+        btn.classList.add('text-brand-black');
+        btn.classList.remove('text-brand-200');
+      } else {
+        btn.classList.remove('text-brand-black');
+        btn.classList.add('text-brand-200');
+      }
+    });
+    if (labelEl) labelEl.textContent = labels[val] || (val + '/5');
+  }
+
+  buttons.forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      paint(parseInt(btn.getAttribute('data-value'), 10));
+    });
+  });
+  paint(parseInt(input.value || '5', 10));
+})();
+</script>
+{% endblock %}

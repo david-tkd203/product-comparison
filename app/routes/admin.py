@@ -2885,3 +2885,292 @@ def api_marketing_publish_instagram():
             'error': reason
         })
 
+
+# ==============================================================================
+# ADMIN: GESTIÓN DE RESEÑAS & LINKS DE INVITACIÓN
+# ==============================================================================
+
+def _build_review_invite_base_url():
+    host = (request.host or '').lower()
+    if 'siyash.cl' in host:
+        return 'https://siyash.cl'
+    return request.url_root.rstrip('/')
+
+
+def _format_whatsapp_review_url(invite_url, nombre=None, telefono=None, product_nombre=None):
+    import urllib.parse
+    saludo = f"Hola {nombre}!" if nombre else "¡Hola!"
+    perfume_txt = f" con {product_nombre}" if product_nombre else ""
+    msg = (
+        f"{saludo} Gracias por elegir Siyash Perfumería. "
+        f"Nos encantaría conocer tu opinión sobre tu experiencia{perfume_txt}. "
+        f"Puedes dejar tu reseña aquí en menos de 1 minuto (sin crear cuenta): {invite_url}"
+    )
+    encoded = urllib.parse.quote(msg, safe='')
+    digits = ''.join(ch for ch in str(telefono or '') if ch.isdigit())
+    if len(digits) == 9 and digits.startswith('9'):
+        digits = '56' + digits
+    if digits:
+        return f"https://wa.me/{digits}?text={encoded}"
+    return f"https://wa.me/?text={encoded}"
+
+
+@admin_bp.route('/admin/resenas', methods=['GET'])
+@require_login
+def admin_resenas():
+    visibility = (request.args.get('visibility') or 'all').strip().lower()
+    if visibility not in ('all', 'visible', 'hidden'):
+        visibility = 'all'
+    q = (request.args.get('q') or '').strip()
+
+    db = get_db()
+    cur = db.cursor(dictionary=True)
+
+    conds = []
+    params = []
+    if visibility == 'visible':
+        conds.append('is_visible = 1')
+    elif visibility == 'hidden':
+        conds.append('is_visible = 0')
+    if q:
+        conds.append('(autor_nombre LIKE %s OR comentario LIKE %s OR titulo LIKE %s OR product_nombre LIKE %s)')
+        like = f'%{q}%'
+        params.extend([like, like, like, like])
+
+    where_sql = (' WHERE ' + ' AND '.join(conds)) if conds else ''
+    cur.execute(f'''
+        SELECT id, customer_id, invite_id, order_id, product_sku, product_nombre,
+               autor_nombre, autor_ciudad, autor_email, rating, titulo, comentario,
+               is_verified, is_visible, source, created_at
+        FROM reviews
+        {where_sql}
+        ORDER BY created_at DESC, id DESC
+        LIMIT 200
+    ''', params)
+    reviews = cur.fetchall() or []
+
+    cur.execute('''
+        SELECT COUNT(*) AS total,
+               COALESCE(SUM(CASE WHEN is_visible = 1 THEN 1 ELSE 0 END), 0) AS visibles,
+               COALESCE(SUM(CASE WHEN is_visible = 0 THEN 1 ELSE 0 END), 0) AS ocultas,
+               ROUND(AVG(CASE WHEN is_visible = 1 THEN rating END), 1) AS promedio
+        FROM reviews
+    ''')
+    rev_kpi = cur.fetchone() or {}
+
+    cur.execute('''
+        SELECT COUNT(*) AS links_activos
+        FROM review_invites
+        WHERE is_active = 1 AND (max_uses = 0 OR uses_count < max_uses)
+    ''')
+    inv_kpi = cur.fetchone() or {}
+
+    kpi = {
+        'total': int(rev_kpi.get('total') or 0),
+        'visibles': int(rev_kpi.get('visibles') or 0),
+        'ocultas': int(rev_kpi.get('ocultas') or 0),
+        'promedio': float(rev_kpi.get('promedio') or 0),
+        'links_activos': int(inv_kpi.get('links_activos') or 0),
+    }
+
+    cur.execute('''
+        SELECT id, token, nombre_sugerido, email_sugerido, telefono_sugerido,
+               product_sku, product_nombre, order_id, max_uses, uses_count,
+               is_active, created_at
+        FROM review_invites
+        ORDER BY created_at DESC, id DESC
+        LIMIT 50
+    ''')
+    invites = cur.fetchall() or []
+
+    base_url = _build_review_invite_base_url()
+    for inv in invites:
+        inv_url = f"{base_url}/resenar/{inv['token']}"
+        inv['invite_url'] = inv_url
+        inv['whatsapp_url'] = _format_whatsapp_review_url(
+            inv_url,
+            nombre=inv.get('nombre_sugerido'),
+            telefono=inv.get('telefono_sugerido'),
+            product_nombre=inv.get('product_nombre'),
+        )
+        max_u = int(inv.get('max_uses') if inv.get('max_uses') is not None else 1)
+        used_u = int(inv.get('uses_count') or 0)
+        inv['is_exhausted'] = bool(max_u > 0 and used_u >= max_u)
+
+    cur.execute('''
+        SELECT sku, nombre, linea
+        FROM products
+        WHERE is_active = 1
+        ORDER BY linea, nombre
+        LIMIT 500
+    ''')
+    products = cur.fetchall() or []
+
+    return render_template(
+        'admin_resenas.html',
+        reviews=reviews,
+        invites=invites,
+        products=products,
+        kpi=kpi,
+        visibility=visibility,
+        q=q,
+    )
+
+
+@admin_bp.route('/admin/resenas/<int:review_id>/toggle', methods=['POST'])
+@require_login
+def admin_resenas_toggle(review_id):
+    from .store import clear_store_cache
+
+    db = get_db()
+    cur = db.cursor(dictionary=True)
+    cur.execute('SELECT id, is_visible FROM reviews WHERE id = %s LIMIT 1', [review_id])
+    rev = cur.fetchone()
+    if not rev:
+        flash('Reseña no encontrada.', 'error')
+        return redirect(url_for('admin.admin_resenas'))
+
+    cur.execute('''
+        UPDATE reviews
+        SET is_visible = CASE WHEN is_visible = 1 THEN 0 ELSE 1 END
+        WHERE id = %s
+    ''', [review_id])
+    if hasattr(db, 'commit'):
+        db.commit()
+
+    clear_store_cache()
+    now_visible = not bool(rev.get('is_visible'))
+    if now_visible:
+        flash(f'Reseña #{review_id} ahora está VISIBLE en la tienda.', 'success')
+    else:
+        flash(f'Reseña #{review_id} fue OCULTADA de la tienda.', 'success')
+    return redirect(url_for('admin.admin_resenas'))
+
+
+@admin_bp.route('/admin/resenas/<int:review_id>/eliminar', methods=['POST'])
+@require_login
+def admin_resenas_eliminar(review_id):
+    from .store import clear_store_cache
+
+    db = get_db()
+    cur = db.cursor(dictionary=True)
+    cur.execute('DELETE FROM reviews WHERE id = %s', [review_id])
+    if hasattr(db, 'commit'):
+        db.commit()
+
+    clear_store_cache()
+    flash(f'Reseña #{review_id} eliminada permanentemente.', 'success')
+    return redirect(url_for('admin.admin_resenas'))
+
+
+@admin_bp.route('/admin/resenas/crear-link', methods=['POST'])
+@require_login
+def admin_resenas_crear_link():
+    import secrets
+
+    nombre_sugerido = (request.form.get('nombre_sugerido') or '').strip()[:200] or None
+    email_sugerido = (request.form.get('email_sugerido') or '').strip()[:200] or None
+    telefono_sugerido = (request.form.get('telefono_sugerido') or '').strip()[:50] or None
+    product_sku_raw = (request.form.get('product_sku') or '').strip()[:100]
+    product_nombre_fallback = (request.form.get('product_nombre') or '').strip()[:255] or None
+    order_id_raw = (request.form.get('order_id') or '').strip()
+    max_uses_raw = (request.form.get('max_uses') or '1').strip()
+
+    order_id = None
+    if order_id_raw:
+        try:
+            oid = int(order_id_raw)
+            if oid > 0:
+                order_id = oid
+        except ValueError:
+            order_id = None
+
+    try:
+        parsed_max = int(max_uses_raw)
+        max_uses = 0 if parsed_max == 0 else max(1, parsed_max)
+    except ValueError:
+        max_uses = 1
+
+    # En links públicos reutilizables no precargar datos personales de un tercero
+    if max_uses == 0:
+        email_sugerido = None
+        telefono_sugerido = None
+
+    db = get_db()
+    cur = db.cursor(dictionary=True)
+
+    product_sku = None
+    product_nombre = product_nombre_fallback
+    if product_sku_raw:
+        cur.execute('SELECT sku, nombre FROM products WHERE LOWER(sku) = LOWER(%s) LIMIT 1', [product_sku_raw])
+        prod_row = cur.fetchone()
+        if prod_row:
+            product_sku = prod_row['sku']
+            product_nombre = prod_row['nombre']
+        else:
+            product_sku = product_sku_raw
+
+    token = secrets.token_urlsafe(16)
+    cur.execute('''
+        INSERT INTO review_invites
+            (token, nombre_sugerido, email_sugerido, telefono_sugerido,
+             product_sku, product_nombre, order_id, max_uses, uses_count, is_active)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 0, 1)
+    ''', [
+        token,
+        nombre_sugerido,
+        email_sugerido,
+        telefono_sugerido,
+        product_sku,
+        product_nombre,
+        order_id,
+        max_uses,
+    ])
+    if hasattr(db, 'commit'):
+        db.commit()
+
+    invite_url = f"{_build_review_invite_base_url()}/resenar/{token}"
+    flash(f'Link de invitación generado y listo para compartir: {invite_url}', 'success')
+    return redirect(url_for('admin.admin_resenas'))
+
+
+@admin_bp.route('/admin/resenas/links/<int:invite_id>/toggle', methods=['POST'])
+@require_login
+def admin_resenas_link_toggle(invite_id):
+    db = get_db()
+    cur = db.cursor(dictionary=True)
+    cur.execute('SELECT id, is_active FROM review_invites WHERE id = %s LIMIT 1', [invite_id])
+    inv = cur.fetchone()
+    if not inv:
+        flash('Link de invitación no encontrado.', 'error')
+        return redirect(url_for('admin.admin_resenas'))
+
+    cur.execute('''
+        UPDATE review_invites
+        SET is_active = CASE WHEN is_active = 1 THEN 0 ELSE 1 END
+        WHERE id = %s
+    ''', [invite_id])
+    if hasattr(db, 'commit'):
+        db.commit()
+
+    now_active = not bool(inv.get('is_active'))
+    flash(
+        f'Link #{invite_id} {"activado" if now_active else "desactivado"} correctamente.',
+        'success'
+    )
+    return redirect(url_for('admin.admin_resenas'))
+
+
+@admin_bp.route('/admin/resenas/links/<int:invite_id>/eliminar', methods=['POST'])
+@require_login
+def admin_resenas_link_eliminar(invite_id):
+    db = get_db()
+    cur = db.cursor(dictionary=True)
+    cur.execute('DELETE FROM review_invites WHERE id = %s', [invite_id])
+    if hasattr(db, 'commit'):
+        db.commit()
+
+    flash(f'Link de invitación #{invite_id} eliminado (las reseñas ya publicadas se conservan).', 'success')
+    return redirect(url_for('admin.admin_resenas'))
+
+

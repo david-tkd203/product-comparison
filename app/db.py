@@ -617,6 +617,48 @@ def init_db():
     except Exception:
         pass
 
+    cur.execute('''
+        CREATE TABLE IF NOT EXISTS review_invites (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            token VARCHAR(64) NOT NULL UNIQUE,
+            nombre_sugerido VARCHAR(200) DEFAULT NULL,
+            email_sugerido VARCHAR(200) DEFAULT NULL,
+            telefono_sugerido VARCHAR(50) DEFAULT NULL,
+            product_sku VARCHAR(100) DEFAULT NULL,
+            product_nombre VARCHAR(255) DEFAULT NULL,
+            order_id INT DEFAULT NULL,
+            max_uses INT NOT NULL DEFAULT 1,
+            uses_count INT NOT NULL DEFAULT 0,
+            is_active TINYINT(1) NOT NULL DEFAULT 1,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_ri_token (token, is_active)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    ''')
+
+    cur.execute('''
+        CREATE TABLE IF NOT EXISTS reviews (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            customer_id INT DEFAULT NULL,
+            invite_id INT DEFAULT NULL,
+            order_id INT DEFAULT NULL,
+            product_sku VARCHAR(100) DEFAULT NULL,
+            product_nombre VARCHAR(255) DEFAULT NULL,
+            autor_nombre VARCHAR(200) NOT NULL,
+            autor_ciudad VARCHAR(120) DEFAULT NULL,
+            autor_email VARCHAR(200) DEFAULT NULL,
+            rating TINYINT NOT NULL,
+            titulo VARCHAR(200) DEFAULT NULL,
+            comentario TEXT NOT NULL,
+            is_verified TINYINT(1) NOT NULL DEFAULT 0,
+            is_visible TINYINT(1) NOT NULL DEFAULT 1,
+            source VARCHAR(30) NOT NULL DEFAULT 'registrado',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_rev_visible_created (is_visible, created_at),
+            INDEX idx_rev_sku_visible (product_sku, is_visible),
+            INDEX idx_rev_customer (customer_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    ''')
+
     cur.close()
     rebuild_storefront_cache(db)
     db.close()

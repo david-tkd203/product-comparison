@@ -157,6 +157,7 @@
     <nav class="hidden md:flex items-center gap-8 h-full">
       <a href="/" class="text-xs tracking-widest2 uppercase text-brand-200 hover:text-white transition-colors">Inicio</a>
       <a href="/nosotros" class="text-xs tracking-widest2 uppercase text-brand-200 hover:text-white transition-colors">Nosotros</a>
+      <a href="/resenas" class="text-xs tracking-widest2 uppercase text-brand-200 hover:text-white transition-colors">Reseñas</a>
       
       <div class="group h-full flex items-center">
         <a href="/perfumes" class="text-xs tracking-widest2 uppercase text-brand-200 hover:text-white transition-colors flex items-center gap-1 py-6">
@@ -258,6 +259,7 @@
       <a href="/mujer" class="text-xs tracking-widest2 uppercase text-brand-200">Para Ella</a>
       <a href="/hombre" class="text-xs tracking-widest2 uppercase text-brand-200">Para Él</a>
       <a href="/perfumes" class="text-xs tracking-widest2 uppercase text-brand-200">Todos los perfumes</a>
+      <a href="/resenas" class="text-xs tracking-widest2 uppercase text-brand-200">Reseñas</a>
       <div class="pt-3 border-t border-brand-800/80 flex flex-col gap-2">
         {% if session.get('customer_id') %}
         <a href="/cliente/cuenta" class="flex items-center gap-2 text-xs tracking-widest2 uppercase text-brand-white font-medium py-1">
@@ -279,11 +281,13 @@
 </header>
 
 {% with messages = get_flashed_messages(with_categories=true) %}
-  {% for category, message in messages %}
-  <div class="max-w-7xl mx-auto px-4 sm:px-6 mt-4">
+  {% if messages %}
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 pt-28 sm:pt-32 relative z-40 space-y-2">
+    {% for category, message in messages %}
     <div class="px-4 py-3 text-sm {{ 'bg-emerald-50 text-emerald-800 border border-emerald-200' if category == 'success' else 'bg-red-50 text-red-800 border border-red-200' }}">{{ message }}</div>
+    {% endfor %}
   </div>
-  {% endfor %}
+  {% endif %}
 {% endwith %}
 
 <main class="flex-1">
@@ -314,6 +318,7 @@
       <h4 class="text-[10px] tracking-widest2 uppercase text-brand-500 mb-4">Atención & Club</h4>
       <div class="flex flex-col gap-2.5">
         <a href="/cliente/cuenta" class="text-xs text-brand-200 hover:text-white transition-colors">Mi Cuenta (Club Siyash)</a>
+        <a href="/resenas" class="text-xs text-brand-200 hover:text-white transition-colors">Reseñas de Clientes</a>
         <a href="/contacto" class="text-xs text-brand-200 hover:text-white transition-colors">Información de Contacto</a>
         <a href="https://wa.me/56966677525" target="_blank" rel="noopener noreferrer" class="text-xs text-brand-200 hover:text-white transition-colors">WhatsApp: +56 9 6667 7525</a>
         <a href="https://www.instagram.com/siyash.cl/" target="_blank" rel="noopener noreferrer" class="text-xs text-brand-200 hover:text-white transition-colors">Instagram: @siyash.cl</a>
