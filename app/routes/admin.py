@@ -1618,7 +1618,10 @@ def admin_usuarios():
                COALESCE(SUM(o.total), 0) AS total_gastado,
                MAX(o.created_at) AS ultimo_pedido
         FROM customers c
-        LEFT JOIN orders o ON o.customer_id = c.id
+        LEFT JOIN orders o
+               ON o.customer_id = c.id
+              AND (o.payment_status = 'pagado' OR o.status IN ('pagado', 'procesando', 'completado'))
+              AND o.status != 'cancelado'
         WHERE 1=1
     '''
     params = []
@@ -1659,7 +1662,13 @@ def admin_usuarios():
     ''')
     kpi_stats = cur.fetchone() or {'total_usuarios': 0, 'activos': 0, 'inactivos': 0, 'puntos_totales': 0}
 
-    cur.execute('SELECT COALESCE(SUM(total), 0) AS facturacion_clientes FROM orders WHERE customer_id IS NOT NULL')
+    cur.execute('''
+        SELECT COALESCE(SUM(o.total), 0) AS facturacion_clientes
+        FROM orders o
+        WHERE o.customer_id IS NOT NULL
+          AND (o.payment_status = 'pagado' OR o.status IN ('pagado', 'procesando', 'completado'))
+          AND o.status != 'cancelado'
+    ''')
     fact_row = cur.fetchone() or {'facturacion_clientes': 0}
 
     kpis = {
@@ -1670,6 +1679,7 @@ def admin_usuarios():
         'facturacion_clientes': int(fact_row.get('facturacion_clientes') or 0)
     }
 
+    db.close()
     return render_template(
         'admin_usuarios.html',
         customers=customers,
@@ -1678,6 +1688,33 @@ def admin_usuarios():
         status_filter=status_filter,
         order_by=order_by
     )
+
+
+@admin_bp.route('/admin/usuarios/sync-shopify-all', methods=['POST'])
+@require_login
+def admin_usuarios_sync_shopify_all():
+    db = get_db()
+    try:
+        from ..shopify_api import sync_shopify_customers
+        result = sync_shopify_customers(db=db)
+        if result.get('ok'):
+            imported = result.get('imported', 0)
+            updated = result.get('updated', 0)
+            total = result.get('total', 0)
+            flash(
+                f"Sincronización de clientes Shopify completada: {imported} nuevos, {updated} actualizados ({total} revisados).",
+                'success'
+            )
+        else:
+            flash(result.get('error') or 'Error al sincronizar clientes desde Shopify.', 'error')
+    except Exception as e:
+        flash(f'Error inesperado al sincronizar clientes de Shopify: {e}', 'error')
+    finally:
+        try:
+            db.close()
+        except Exception:
+            pass
+    return redirect(url_for('admin.admin_usuarios'))
 
 
 @admin_bp.route('/admin/usuarios/crear', methods=['POST'])

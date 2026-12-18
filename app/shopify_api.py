@@ -8,11 +8,13 @@ Gestiona sincronización de:
 import os
 import re
 import json
+import secrets
 import logging
 import urllib.request
 import urllib.error
 import urllib.parse
-from datetime import datetime
+from datetime import datetime, timezone
+from werkzeug.security import generate_password_hash
 
 logger = logging.getLogger('siyash.shopify')
 
@@ -815,6 +817,19 @@ def sync_prices_to_shopify_variants(db=None, limit=200):
     return updated, errors, None
 
 
+def _parse_shopify_datetime(raw_dt):
+    """Convierte un timestamp ISO-8601 de Shopify a formato MySQL UTC (YYYY-MM-DD HH:MM:SS)."""
+    if not raw_dt:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(raw_dt).replace('Z', '+00:00'))
+        if dt.tzinfo is not None:
+            dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+        return dt.strftime('%Y-%m-%d %H:%M:%S')
+    except Exception:
+        return None
+
+
 def ingest_shopify_order(cur, payload, send_email=False, decrement_stock=None):
     """
     Ingesta una orden pagada de Shopify de forma idempotente (tanto desde webhook como desde sync pull).
@@ -1022,21 +1037,31 @@ def ingest_shopify_order(cur, payload, send_email=False, decrement_stock=None):
         c_row = cur.fetchone()
         if c_row:
             customer_id = c_row['id']
+        else:
+            shopify_cid = str(customer.get('id') or '').strip() or None
+            cust_nombre = (nombre or email.split('@')[0] or 'Cliente Shopify')[:120]
+            cust_telefono = (telefono or '')[:50] or None
+            pw_hash = generate_password_hash(secrets.token_urlsafe(24))
+            try:
+                cur.execute(
+                    """INSERT INTO customers (nombre, email, telefono, password_hash, puntos, is_active, shopify_customer_id)
+                       VALUES (%s, %s, %s, %s, 0, 1, %s)""",
+                    [cust_nombre, email, cust_telefono, pw_hash, shopify_cid]
+                )
+                customer_id = cur.lastrowid
+            except Exception as exc:
+                if getattr(exc, 'errno', None) == 1062:
+                    cur.execute("SELECT id FROM customers WHERE LOWER(email) = LOWER(%s) LIMIT 1", [email])
+                    race_cust = cur.fetchone()
+                    if race_cust:
+                        customer_id = race_cust['id']
+                else:
+                    logger.warning(f"Error auto-creando cliente {email} en ingest_shopify_order: {exc}")
 
     puntos_ganados = int(total_price // 100) if (customer_id and total_price > 0) else 0
     items_json = json.dumps(items, ensure_ascii=False)
 
-    created_at_mysql = None
-    raw_created_at = payload.get('created_at')
-    if raw_created_at:
-        try:
-            from datetime import timezone
-            dt = datetime.fromisoformat(str(raw_created_at).replace('Z', '+00:00'))
-            if dt.tzinfo is not None:
-                dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
-            created_at_mysql = dt.strftime('%Y-%m-%d %H:%M:%S')
-        except Exception:
-            created_at_mysql = None
+    created_at_mysql = _parse_shopify_datetime(payload.get('created_at'))
 
     try:
         if created_at_mysql:
@@ -1273,6 +1298,174 @@ def sync_shopify_paid_orders(db=None):
             'imported': count_new,
             'existing': count_existing,
             'total': len(orders)
+        }
+    finally:
+        if owns_db:
+            try:
+                db.close()
+            except Exception:
+                pass
+
+
+def sync_shopify_customers(db=None):
+    """
+    Sincroniza clientes desde Shopify Admin API (GET customers.json) hacia la tabla customers de Siyash.
+    No sobrescribe contraseñas ni puntos de cuentas existentes y vincula pedidos previos por email.
+    """
+    owns_db = False
+    if db is None:
+        from .db import get_db
+        db = get_db()
+        owns_db = True
+
+    try:
+        shop, token = get_shopify_credentials(db)
+        if not token:
+            return {
+                'ok': False,
+                'error': 'Shopify no está conectado o falta el token de acceso. Autoriza la App en /admin/inventario.',
+                'needs_reauth': True
+            }
+
+        ok, status_code, body, err = _shopify_request(
+            shop,
+            token,
+            'GET',
+            'customers.json?limit=250',
+            timeout=15
+        )
+        if not ok:
+            if status_code in (401, 403):
+                scopes = get_shopify_granted_scopes(shop, token)
+                scopes_str = ', '.join(scopes) if scopes else 'no disponibles'
+                err_text = str(err or '').strip()
+                if 'read_customers' in scopes or 'write_customers' in scopes:
+                    hint = (
+                        "El token SÍ tiene permiso de clientes, pero Shopify bloquea leer datos de clientes "
+                        "(habitualmente por aprobación de Protected Customer Data en el Dev Dashboard / Partners de Shopify)."
+                    )
+                else:
+                    hint = (
+                        "Falta el scope 'read_customers' en el token activo "
+                        "(verifica que 'read_customers' esté habilitado en la configuración de la App en Shopify y vuelve a autorizar desde Inventario)."
+                    )
+                return {
+                    'ok': False,
+                    'error': (
+                        f"Sin permiso para leer clientes en Shopify (HTTP {status_code}). {hint} "
+                        f"Detalle Shopify: {err_text or 'sin detalle'} | Scopes activos: [{scopes_str}]"
+                    ),
+                    'needs_reauth': True,
+                    'status_code': status_code,
+                    'granted_scopes': scopes,
+                    'shopify_error': err_text
+                }
+            return {
+                'ok': False,
+                'error': f"Error consultando clientes en Shopify (HTTP {status_code}): {err}",
+                'needs_reauth': False,
+                'status_code': status_code
+            }
+
+        customers_list = body.get('customers') or []
+        cur = db.cursor(dictionary=True)
+        imported = 0
+        updated = 0
+
+        for c in customers_list:
+            if not isinstance(c, dict):
+                continue
+            email = str(c.get('email') or '').strip().lower()
+            if not email:
+                continue
+
+            shopify_cid = str(c.get('id') or '').strip() or None
+            default_addr = c.get('default_address') or {}
+            first_name = str(c.get('first_name') or '').strip()
+            last_name = str(c.get('last_name') or '').strip()
+            full_name = f"{first_name} {last_name}".strip()
+            nombre = (
+                full_name
+                or str(default_addr.get('name') or '').strip()
+                or email.split('@')[0]
+                or 'Cliente Shopify'
+            ).strip()[:120]
+            telefono = (
+                str(c.get('phone') or '').strip()
+                or str(default_addr.get('phone') or '').strip()
+            )[:50] or None
+            created_at_mysql = _parse_shopify_datetime(c.get('created_at'))
+
+            cur.execute(
+                """SELECT id, nombre, telefono, shopify_customer_id
+                   FROM customers
+                   WHERE shopify_customer_id = %s OR LOWER(email) = %s
+                   LIMIT 1""",
+                [shopify_cid, email]
+            )
+            existing = cur.fetchone()
+
+            customer_id = None
+            if existing:
+                customer_id = existing['id']
+                cur.execute(
+                    """UPDATE customers
+                       SET shopify_customer_id = COALESCE(NULLIF(shopify_customer_id, ''), %s),
+                           nombre = COALESCE(NULLIF(nombre, ''), %s),
+                           telefono = COALESCE(NULLIF(telefono, ''), %s)
+                       WHERE id = %s""",
+                    [shopify_cid, nombre, telefono, customer_id]
+                )
+                updated += 1
+            else:
+                pw_hash = generate_password_hash(secrets.token_urlsafe(24))
+                try:
+                    if created_at_mysql:
+                        cur.execute(
+                            """INSERT INTO customers (nombre, email, telefono, password_hash, puntos, is_active, shopify_customer_id, created_at)
+                               VALUES (%s, %s, %s, %s, 0, 1, %s, %s)""",
+                            [nombre, email, telefono, pw_hash, shopify_cid, created_at_mysql]
+                        )
+                    else:
+                        cur.execute(
+                            """INSERT INTO customers (nombre, email, telefono, password_hash, puntos, is_active, shopify_customer_id)
+                               VALUES (%s, %s, %s, %s, 0, 1, %s)""",
+                            [nombre, email, telefono, pw_hash, shopify_cid]
+                        )
+                    customer_id = cur.lastrowid
+                    imported += 1
+                except Exception as exc:
+                    if getattr(exc, 'errno', None) == 1062:
+                        cur.execute("SELECT id FROM customers WHERE LOWER(email) = %s LIMIT 1", [email])
+                        race_row = cur.fetchone()
+                        if race_row:
+                            customer_id = race_row['id']
+                            cur.execute(
+                                """UPDATE customers
+                                   SET shopify_customer_id = COALESCE(NULLIF(shopify_customer_id, ''), %s),
+                                       nombre = COALESCE(NULLIF(nombre, ''), %s),
+                                       telefono = COALESCE(NULLIF(telefono, ''), %s)
+                                   WHERE id = %s""",
+                                [shopify_cid, nombre, telefono, customer_id]
+                            )
+                            updated += 1
+                    else:
+                        raise
+
+            if customer_id:
+                cur.execute(
+                    "UPDATE orders SET customer_id = %s WHERE customer_id IS NULL AND LOWER(email) = %s",
+                    [customer_id, email]
+                )
+
+        if hasattr(db, 'commit'):
+            db.commit()
+
+        return {
+            'ok': True,
+            'imported': imported,
+            'updated': updated,
+            'total': len(customers_list)
         }
     finally:
         if owns_db:
