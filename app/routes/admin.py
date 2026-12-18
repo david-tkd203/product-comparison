@@ -834,6 +834,156 @@ def update_pedido_status(order_id):
         flash(f'Pedido #{order_id} marcado como {status}', 'success')
     return redirect(url_for('admin.pedidos'))
 
+
+def _delete_orders_rows(cur, order_rows, restore_stock=True):
+    """Elimina pedidos y limpia referencias asociadas (stock, puntos, cupones, canjes, logs)."""
+    if not order_rows:
+        return 0
+
+    order_ids = [int(o['id']) for o in order_rows if o.get('id') is not None]
+    if not order_ids:
+        return 0
+
+    for o in order_rows:
+        is_cancelled = (
+            o.get('status') == 'cancelado'
+            or o.get('payment_status') == 'cancelado'
+        )
+        if restore_stock and not is_cancelled and o.get('items_json'):
+            try:
+                items = json.loads(o['items_json'])
+                if isinstance(items, list):
+                    for it in items:
+                        it_sku = str(it.get('sku') or '').strip()
+                        it_qty = int(it.get('qty') or 1)
+                        if it_sku and not it_sku.startswith('REW-') and it_qty > 0:
+                            cur.execute(
+                                '''UPDATE products
+                                   SET stock = COALESCE(stock, 0) + %s,
+                                       sales_count = GREATEST(0, COALESCE(sales_count, 0) - %s),
+                                       popularity_score = GREATEST(0, COALESCE(popularity_score, 0) - (%s * 20))
+                                   WHERE sku = %s''',
+                                [it_qty, it_qty, it_qty, it_sku]
+                            )
+            except Exception as e:
+                print(f"[ADMIN ERROR] Error restaurando stock al eliminar pedido #{o.get('id')}: {e}")
+
+        pts_earned = int(o.get('puntos_ganados') or 0)
+        if o.get('customer_id') and pts_earned > 0:
+            try:
+                cur.execute(
+                    'UPDATE customers SET puntos = GREATEST(0, COALESCE(puntos, 0) - %s) WHERE id = %s',
+                    [pts_earned, o['customer_id']]
+                )
+            except Exception as e:
+                print(f"[ADMIN ERROR] Error revirtiendo puntos al eliminar pedido #{o.get('id')}: {e}")
+
+        if o.get('cupon_codigo'):
+            try:
+                cur.execute(
+                    'UPDATE coupons SET usos_actuales = GREATEST(0, COALESCE(usos_actuales, 0) - 1) WHERE codigo = %s',
+                    [o['cupon_codigo']]
+                )
+            except Exception as e:
+                print(f"[ADMIN ERROR] Error revirtiendo uso de cupón al eliminar pedido #{o.get('id')}: {e}")
+
+    ph = ','.join(['%s'] * len(order_ids))
+
+    # Limpiar referencias en tablas dependientes
+    for cleanup_sql in (
+        f'DELETE FROM customer_points_history WHERE order_id IN ({ph})',
+        f"UPDATE customer_reward_redemptions SET order_id = NULL, estado = 'disponible' WHERE order_id IN ({ph})",
+        f'DELETE FROM coupon_usages WHERE order_id IN ({ph})',
+        f'DELETE FROM email_logs WHERE order_id IN ({ph})',
+    ):
+        try:
+            cur.execute(cleanup_sql, order_ids)
+        except Exception as e:
+            print(f"[ADMIN WARN] Limpieza parcial al eliminar pedidos {order_ids}: {e}")
+
+    cur.execute(f'DELETE FROM orders WHERE id IN ({ph})', order_ids)
+    return len(order_ids)
+
+
+@admin_bp.route('/pedidos/<int:order_id>/eliminar', methods=['POST'])
+@require_login
+def eliminar_pedido(order_id):
+    rs_vals = request.form.getlist('restore_stock')
+    restore_stock = ('1' in rs_vals) if rs_vals else True
+    db = get_db()
+    try:
+        cur = db.cursor(dictionary=True)
+        cur.execute('SELECT * FROM orders WHERE id = %s', [order_id])
+        order = cur.fetchone()
+        if not order:
+            flash(f'Pedido #{order_id} no encontrado.', 'error')
+            return redirect(url_for('admin.pedidos'))
+
+        _delete_orders_rows(cur, [order], restore_stock=restore_stock)
+        db.commit()
+        flash(f'Pedido #{order_id} eliminado permanentemente.', 'success')
+    except Exception as e:
+        flash(f'Error al eliminar el pedido #{order_id}: {e}', 'error')
+    finally:
+        try:
+            db.close()
+        except Exception:
+            pass
+    return redirect(url_for('admin.pedidos'))
+
+
+@admin_bp.route('/pedidos/eliminar-masivo', methods=['POST'])
+@require_login
+def eliminar_pedidos_masivo():
+    mode = (request.form.get('mode') or '').strip().lower()
+    rs_vals = request.form.getlist('restore_stock')
+    restore_stock = ('1' in rs_vals) if rs_vals else False
+
+    db = get_db()
+    try:
+        cur = db.cursor(dictionary=True)
+        rows = []
+        desc_label = ''
+
+        if mode == 'lte':
+            raw_max = (request.form.get('max_id') or '').strip()
+            if not raw_max.isdigit() or int(raw_max) < 1:
+                flash('Ingresa un número de pedido válido (ej: 6).', 'error')
+                return redirect(url_for('admin.pedidos'))
+            max_id = int(raw_max)
+            cur.execute('SELECT * FROM orders WHERE id <= %s ORDER BY id ASC', [max_id])
+            rows = cur.fetchall()
+            desc_label = f'desde el pedido #{max_id} hacia abajo (ID ≤ {max_id})'
+        elif mode == 'selected':
+            raw_ids = request.form.getlist('order_ids')
+            selected_ids = sorted({int(x) for x in raw_ids if str(x).strip().isdigit() and int(x) > 0})
+            if not selected_ids:
+                flash('Selecciona al menos un pedido para eliminar.', 'error')
+                return redirect(url_for('admin.pedidos'))
+            ph = ','.join(['%s'] * len(selected_ids))
+            cur.execute(f'SELECT * FROM orders WHERE id IN ({ph}) ORDER BY id ASC', selected_ids)
+            rows = cur.fetchall()
+            desc_label = 'seleccionados'
+        else:
+            flash('Modo de eliminación no válido.', 'error')
+            return redirect(url_for('admin.pedidos'))
+
+        if not rows:
+            flash('No se encontraron pedidos que coincidan para eliminar.', 'error')
+            return redirect(url_for('admin.pedidos'))
+
+        deleted_count = _delete_orders_rows(cur, rows, restore_stock=restore_stock)
+        db.commit()
+        flash(f'Se eliminaron {deleted_count} pedido(s) {desc_label} permanentemente.', 'success')
+    except Exception as e:
+        flash(f'Error al eliminar pedidos: {e}', 'error')
+    finally:
+        try:
+            db.close()
+        except Exception:
+            pass
+    return redirect(url_for('admin.pedidos'))
+
 @admin_bp.route('/export/xlsx')
 @require_login
 def export_xlsx():

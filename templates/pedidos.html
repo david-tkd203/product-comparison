@@ -14,6 +14,10 @@
         Sincronizar Shopify
       </button>
     </form>
+    <button type="button" onclick="abrirModalEliminarRango()" class="px-3 py-2 text-xs font-semibold border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 rounded-lg inline-flex items-center gap-1.5 transition-colors">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+      Eliminar por rango
+    </button>
     <a href="/admin/envios" class="px-3 py-2 text-xs font-medium border border-slate-200 hover:bg-slate-50 rounded-lg text-slate-700 transition-colors">
       Ir a Despachos
     </a>
@@ -55,6 +59,27 @@
 </div>
 
 {% if orders %}
+<!-- Barra de selección masiva -->
+<div class="flex flex-wrap items-center justify-between gap-3 mb-3 px-3 py-2 bg-white border border-slate-200 rounded-lg">
+  <label class="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
+    <input type="checkbox" id="select-all-orders" onchange="toggleAllOrders(this.checked)" class="rounded border-slate-300">
+    <span>Seleccionar todos los visibles</span>
+  </label>
+  <form id="bulk-delete-selected-form" method="POST" action="/pedidos/eliminar-masivo" class="hidden items-center gap-3" onsubmit="return confirmarEliminarSeleccionados()">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+    <input type="hidden" name="mode" value="selected"/>
+    <div id="bulk-selected-inputs"></div>
+    <label class="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
+      <input type="hidden" name="restore_stock" value="0"/>
+      <input type="checkbox" name="restore_stock" value="1" checked class="rounded border-slate-300">
+      <span>Restaurar stock</span>
+    </label>
+    <button type="submit" class="px-3 py-1.5 text-xs font-semibold bg-red-600 hover:bg-red-700 text-white rounded-md shadow-sm transition-colors">
+      Eliminar seleccionados (<span id="selected-count">0</span>)
+    </button>
+  </form>
+</div>
+
 <div class="space-y-4">
   {% for o in orders %}
   {% set is_paid = o.get('is_paid') if o.get('is_paid') is not none else (o.get('payment_status') == 'pagado' or o['status'] in ('pagado', 'procesando', 'completado')) %}
@@ -65,6 +90,7 @@
     <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3 mb-3">
       <div class="min-w-0">
         <div class="flex items-center gap-2 mb-1 flex-wrap">
+          <input type="checkbox" class="order-select-cb rounded border-slate-300" value="{{ o['id'] }}" onchange="actualizarSeleccionMasiva()" aria-label="Seleccionar pedido #{{ o['id'] }}">
           <span class="text-xs font-semibold px-2 py-0.5 rounded-full
             {{ 'bg-emerald-50 text-emerald-700 border border-emerald-200' if o['status'] == 'pagado' else
                'bg-green-50 text-green-700' if o['status'] == 'completado' else
@@ -189,6 +215,15 @@
         Boleta PDF
       </a>
       {% endif %}
+
+      <form method="post" action="/pedidos/{{ o['id'] }}/eliminar" class="inline sm:ml-auto" onsubmit="return confirm('¿Eliminar permanentemente el pedido #{{ o['id'] }}? Esta acción no se puede deshacer.');">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+        <input type="hidden" name="restore_stock" value="1"/>
+        <button type="submit" class="px-3 py-1 text-xs font-medium rounded-md border border-red-200 text-red-600 hover:bg-red-600 hover:text-white inline-flex items-center gap-1 transition-colors" title="Eliminar pedido permanentemente">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+          Eliminar
+        </button>
+      </form>
     </div>
   </div>
   {% endfor %}
@@ -199,4 +234,111 @@
   <p class="text-sm">Los pedidos de los clientes aparecerán aquí.</p>
 </div>
 {% endif %}
+
+<!-- Modal: Eliminar pedidos por rango (ID <= N) -->
+<div id="modal-eliminar-rango" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
+      <h3 class="text-base font-bold text-slate-900">Eliminar pedidos por rango</h3>
+      <button type="button" onclick="cerrarModalEliminarRango()" class="text-slate-400 hover:text-slate-600 p-1" aria-label="Cerrar">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+    </div>
+
+    <p class="text-xs text-slate-600 mb-4 leading-relaxed">
+      Elimina permanentemente todos los pedidos cuyo número sea <strong>menor o igual</strong> al indicado (por ejemplo, ingresar <strong>6</strong> borra los pedidos #6, #5, #4, #3, #2 y #1).
+    </p>
+
+    <form id="form-eliminar-rango" method="POST" action="/pedidos/eliminar-masivo" onsubmit="return confirmarEliminarRango()" class="space-y-4">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+      <input type="hidden" name="mode" value="lte"/>
+
+      <div>
+        <label for="input-max-id" class="block text-xs font-semibold text-slate-700 mb-1">Borrar desde el pedido # (hacia abajo):</label>
+        <input type="number" id="input-max-id" name="max_id" min="1" step="1" required placeholder="Ej: 6" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500">
+      </div>
+
+      <label class="flex items-start gap-2 text-xs text-slate-600 cursor-pointer bg-slate-50 p-3 rounded-lg border border-slate-200">
+        <input type="hidden" name="restore_stock" value="0"/>
+        <input type="checkbox" name="restore_stock" value="1" checked class="mt-0.5 rounded border-slate-300">
+        <span><strong>Restaurar stock</strong> de los productos de pedidos activos (no cancelados) antes de eliminarlos.</span>
+      </label>
+
+      <div class="flex items-center justify-end gap-2 pt-2">
+        <button type="button" onclick="cerrarModalEliminarRango()" class="px-4 py-2 text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition-colors">
+          Cancelar
+        </button>
+        <button type="submit" class="px-4 py-2 text-xs font-semibold bg-red-600 hover:bg-red-700 text-white rounded-lg shadow-sm transition-colors">
+          Eliminar permanentemente
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+function abrirModalEliminarRango() {
+  document.getElementById('modal-eliminar-rango').classList.remove('hidden');
+  var inp = document.getElementById('input-max-id');
+  if (inp) setTimeout(function() { inp.focus(); }, 50);
+}
+
+function cerrarModalEliminarRango() {
+  document.getElementById('modal-eliminar-rango').classList.add('hidden');
+}
+
+function confirmarEliminarRango() {
+  var val = (document.getElementById('input-max-id').value || '').trim();
+  if (!val || parseInt(val, 10) < 1) {
+    alert('Ingresa un número de pedido válido.');
+    return false;
+  }
+  return confirm('¿Seguro que deseas eliminar PERMANENTEMENTE todos los pedidos con ID ≤ #' + val + '? Esta acción no se puede deshacer.');
+}
+
+function toggleAllOrders(checked) {
+  document.querySelectorAll('.order-select-cb').forEach(function(cb) {
+    cb.checked = checked;
+  });
+  actualizarSeleccionMasiva();
+}
+
+function actualizarSeleccionMasiva() {
+  var checkedBoxes = Array.from(document.querySelectorAll('.order-select-cb:checked'));
+  var form = document.getElementById('bulk-delete-selected-form');
+  var countEl = document.getElementById('selected-count');
+  var container = document.getElementById('bulk-selected-inputs');
+  if (!form || !countEl || !container) return;
+
+  countEl.textContent = checkedBoxes.length;
+  container.innerHTML = '';
+  checkedBoxes.forEach(function(cb) {
+    var hidden = document.createElement('input');
+    hidden.type = 'hidden';
+    hidden.name = 'order_ids';
+    hidden.value = cb.value;
+    container.appendChild(hidden);
+  });
+
+  if (checkedBoxes.length > 0) {
+    form.classList.remove('hidden');
+    form.classList.add('inline-flex');
+  } else {
+    form.classList.add('hidden');
+    form.classList.remove('inline-flex');
+  }
+
+  var allBoxes = document.querySelectorAll('.order-select-cb');
+  var selectAll = document.getElementById('select-all-orders');
+  if (selectAll && allBoxes.length > 0) {
+    selectAll.checked = (checkedBoxes.length === allBoxes.length);
+  }
+}
+
+function confirmarEliminarSeleccionados() {
+  var count = document.querySelectorAll('.order-select-cb:checked').length;
+  if (count === 0) return false;
+  return confirm('¿Eliminar PERMANENTEMENTE ' + count + ' pedido(s) seleccionado(s)? Esta acción no se puede deshacer.');
+}
+</script>
 {% endblock %}
