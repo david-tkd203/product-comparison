@@ -42,13 +42,15 @@ def admin_redirect():
                     if granted_scope:
                         set_setting(db, 'shopify_granted_scopes', granted_scope)
                     try:
-                        from ..shopify_api import register_shopify_order_paid_webhook
-                        wh_res = register_shopify_order_paid_webhook(shop=shop, access_token=token, db=db)
+                        from ..shopify_api import register_shopify_order_webhooks
+                        wh_res = register_shopify_order_webhooks(shop=shop, access_token=token, db=db)
                         scope_info = f" Scopes: [{granted_scope}]." if granted_scope else ""
                         if wh_res.get('ok'):
-                            flash(f'¡Shopify conectado exitosamente! Token guardado y webhook de pedidos pagados activo.{scope_info}', 'success')
+                            flash(f'¡Shopify conectado exitosamente! Token guardado y webhooks de pedidos/reembolsos activos.{scope_info}', 'success')
+                        elif wh_res.get('any_ok'):
+                            flash(f"¡Shopify conectado! Token guardado y webhooks parcialmente activos.{scope_info} Detalle: {wh_res.get('error', '')}", 'success')
                         else:
-                            flash(f"¡Shopify conectado! Token guardado.{scope_info} Aviso webhook: {wh_res.get('error', 'requiere permiso read_orders')}", 'success')
+                            flash(f"¡Shopify conectado! Token guardado.{scope_info} Aviso webhooks: {wh_res.get('error', 'requiere permiso read_orders')}", 'success')
                     except Exception:
                         flash(f'¡Shopify conectado exitosamente! Token de acceso guardado. Scopes: [{granted_scope}]', 'success')
         except Exception as e:
@@ -541,6 +543,18 @@ def admin_config():
 
     return redirect(url_for('admin.admin_inventario'))
 
+def _parse_json_list(raw_val):
+    if not raw_val:
+        return []
+    if isinstance(raw_val, list):
+        return raw_val
+    try:
+        parsed = json.loads(raw_val)
+        return parsed if isinstance(parsed, list) else []
+    except (json.JSONDecodeError, TypeError):
+        return []
+
+
 @admin_bp.route('/pedidos')
 @require_login
 def pedidos():
@@ -576,13 +590,15 @@ def pedidos():
             o['items'] = json.loads(o['items_json']) if o.get('items_json') else []
         except (json.JSONDecodeError, TypeError):
             o['items'] = []
+        o['shopify_transactions'] = _parse_json_list(o.get('shopify_transactions_json'))
+        o['shopify_events'] = _parse_json_list(o.get('shopify_events_json'))
         is_shopify = (
             o.get('payment_method') == 'shopify'
             or str(o.get('link_token') or '').startswith('SHOPIFY-')
         )
         is_paid = (
             o.get('payment_status') == 'pagado'
-            or o.get('status') in ('pagado', 'procesando', 'completado')
+            or (o.get('status') in ('pagado', 'procesando', 'completado') and o.get('payment_status') != 'reembolsado')
         )
         o['is_shopify'] = is_shopify
         o['is_paid'] = is_paid
@@ -738,6 +754,7 @@ def update_pedido_status(order_id):
                         or str(order.get('link_token') or '').startswith('SHOPIFY-')
                     )
                     shopify_num = order.get('shopify_order_number') or ''
+                    pay_gw = (order.get('payment_gateway') or '').strip()
                     from ..mailer import send_order_confirmation_email
                     order_data = {
                         'id': order['id'],
@@ -753,7 +770,10 @@ def update_pedido_status(order_id):
                         'payment_status': 'pagado',
                         'payment_method': order.get('payment_method') or ('shopify' if is_shopify else 'whatsapp'),
                         'shopify_order_number': shopify_num,
-                        'metodo_pago': (f"Shopify Online ({shopify_num})" if shopify_num else 'Shopify Online') if is_shopify else 'WhatsApp / Transferencia',
+                        'shopify_confirmation_number': order.get('shopify_confirmation_number') or '',
+                        'shopify_payment_id': order.get('shopify_payment_id') or '',
+                        'payment_gateway': pay_gw,
+                        'metodo_pago': (pay_gw or (f"Shopify Online ({shopify_num})" if shopify_num else 'Shopify Online')) if is_shopify else 'WhatsApp / Transferencia',
                         'fecha': order['created_at'].strftime("%d/%m/%Y %H:%M") if order.get('created_at') else None
                     }
                     send_order_confirmation_email(customer_email, order_data, attach_boleta=True)
@@ -2080,6 +2100,8 @@ def admin_usuario_detalle(customer_id):
             parsed_items = []
         o['items'] = parsed_items
         o['items_list'] = parsed_items
+        o['shopify_transactions'] = _parse_json_list(o.get('shopify_transactions_json'))
+        o['shopify_events'] = _parse_json_list(o.get('shopify_events_json'))
 
     # Historial de Puntos
     cur.execute('''
@@ -2217,6 +2239,7 @@ def admin_envios():
         LEFT JOIN customers c ON c.id = o.customer_id
         WHERE (o.payment_status = 'pagado' OR o.status IN ('pagado', 'procesando', 'completado'))
           AND o.status != 'cancelado'
+          AND (o.payment_status IS NULL OR o.payment_status != 'reembolsado')
     '''
     params = []
 
@@ -2263,6 +2286,8 @@ def admin_envios():
             parsed_items = []
         o['items'] = parsed_items
         o['items_list'] = parsed_items
+        o['shopify_transactions'] = _parse_json_list(o.get('shopify_transactions_json'))
+        o['shopify_events'] = _parse_json_list(o.get('shopify_events_json'))
 
         courier = o.get('shipping_courier')
         tracking = o.get('shipping_tracking')
@@ -2283,6 +2308,7 @@ def admin_envios():
         FROM orders
         WHERE (payment_status = 'pagado' OR status IN ('pagado', 'procesando', 'completado'))
           AND status != 'cancelado'
+          AND (payment_status IS NULL OR payment_status != 'reembolsado')
     ''')
     counts_row = cur.fetchone() or {}
 
@@ -2337,8 +2363,8 @@ def admin_envio_cambiar_etapa(order_id):
         order.get('payment_status') == 'pagado'
         or order.get('status') in ('pagado', 'procesando', 'completado')
     )
-    if not is_paid or order.get('status') == 'cancelado':
-        flash(f'No se puede avanzar despacho del pedido #{order_id}: el pago no está confirmado o el pedido fue cancelado.', 'error')
+    if not is_paid or order.get('status') == 'cancelado' or order.get('payment_status') == 'reembolsado':
+        flash(f'No se puede avanzar despacho del pedido #{order_id}: el pago no está confirmado o el pedido fue cancelado/reembolsado.', 'error')
         return redirect(url_for('admin.admin_envios'))
 
     nueva_etapa = (request.form.get('nueva_etapa') or '').strip().lower()

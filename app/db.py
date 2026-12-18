@@ -344,6 +344,16 @@ def init_db():
     _add_column_if_missing(cur, 'orders', 'payment_method', "VARCHAR(30) DEFAULT 'whatsapp'")
     _add_column_if_missing(cur, 'orders', 'shopify_order_id', 'VARCHAR(64) DEFAULT NULL')
     _add_column_if_missing(cur, 'orders', 'shopify_order_number', 'VARCHAR(32) DEFAULT NULL')
+    _add_column_if_missing(cur, 'orders', 'shopify_confirmation_number', 'VARCHAR(64) DEFAULT NULL')
+    _add_column_if_missing(cur, 'orders', 'shopify_payment_id', 'VARCHAR(128) DEFAULT NULL')
+    _add_column_if_missing(cur, 'orders', 'payment_gateway', 'VARCHAR(120) DEFAULT NULL')
+    _add_column_if_missing(cur, 'orders', 'shopify_financial_status', 'VARCHAR(40) DEFAULT NULL')
+    _add_column_if_missing(cur, 'orders', 'refund_status', 'VARCHAR(40) DEFAULT NULL')
+    _add_column_if_missing(cur, 'orders', 'refund_amount', 'INT NOT NULL DEFAULT 0')
+    _add_column_if_missing(cur, 'orders', 'fraud_risk', 'VARCHAR(20) DEFAULT NULL')
+    _add_column_if_missing(cur, 'orders', 'fraud_message', 'VARCHAR(255) DEFAULT NULL')
+    _add_column_if_missing(cur, 'orders', 'shopify_transactions_json', 'LONGTEXT DEFAULT NULL')
+    _add_column_if_missing(cur, 'orders', 'shopify_events_json', 'LONGTEXT DEFAULT NULL')
     try:
         cur.execute('ALTER TABLE orders ADD INDEX idx_orders_customer (customer_id)')
     except Exception:
@@ -376,10 +386,10 @@ def init_db():
         ''')
         cur.execute('''
             UPDATE orders
-            SET payment_status = 'cancelado',
+            SET payment_status = CASE WHEN payment_status = 'reembolsado' THEN 'reembolsado' ELSE 'cancelado' END,
                 dispatch_stage = 'cancelado'
             WHERE status = 'cancelado'
-              AND (payment_status IS NULL OR payment_status != 'cancelado' OR dispatch_stage != 'cancelado')
+              AND (payment_status IS NULL OR payment_status NOT IN ('cancelado', 'reembolsado') OR dispatch_stage != 'cancelado')
         ''')
         cur.execute('''
             UPDATE orders

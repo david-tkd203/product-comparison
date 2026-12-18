@@ -4,6 +4,7 @@ Genera un documento PDF vectorial de alta fidelidad utilizando ReportLab.
 Diseño adaptado para tienda online oficial (sin RUT fiscal provisional).
 """
 
+import html
 import io
 import os
 from datetime import datetime
@@ -122,7 +123,11 @@ def generate_boleta_pdf(order_data):
 
     raw_payment_status = str(order_data.get('payment_status') or '').strip().lower()
     raw_status = str(order_data.get('status') or '').strip().lower()
-    if raw_payment_status == 'pagado' or raw_status in ('pagado', 'procesando', 'completado'):
+    if raw_payment_status == 'reembolsado':
+        is_paid = False
+        estado_html = "<font color='#991b1b'><b>REEMBOLSADO</b></font>"
+        total_label = "<b>TOTAL REEMBOLSADO (CLP):</b>"
+    elif raw_payment_status == 'pagado' or raw_status in ('pagado', 'procesando', 'completado'):
         is_paid = True
         estado_html = "<font color='#000000'><b>PAGADO Y CONFIRMADO</b></font>"
         total_label = "<b>TOTAL PAGADO (CLP):</b>"
@@ -141,14 +146,24 @@ def generate_boleta_pdf(order_data):
 
     payment_method = str(order_data.get('payment_method') or '').strip().lower()
     shopify_num = str(order_data.get('shopify_order_number') or '').strip()
+    payment_gateway = str(order_data.get('payment_gateway') or '').strip()
     if order_data.get('metodo_pago'):
-        metodo_pago = order_data['metodo_pago']
+        metodo_pago = str(order_data['metodo_pago']).strip()
+    elif payment_gateway:
+        metodo_pago = (
+            f"{payment_gateway} ({shopify_num})"
+            if (shopify_num and shopify_num not in payment_gateway)
+            else payment_gateway
+        )
     elif payment_method == 'shopify':
         metodo_pago = f"Shopify Online ({shopify_num})" if shopify_num else 'Shopify Online'
     elif payment_method == 'whatsapp':
         metodo_pago = 'WhatsApp / Transferencia'
     else:
         metodo_pago = 'Shopify Online'
+
+    conf_num = str(order_data.get('shopify_confirmation_number') or '').strip()
+    pay_id = str(order_data.get('shopify_payment_id') or '').strip()
 
     # --- 1. CABECERA: LOGO / EMISOR (IZQ) + RECUADRO DE COMPROBANTE (DER) ---
     logo_path = os.path.join(os.path.dirname(__file__), '..', 'static', 'img', 'LogoSiyash-01-t.png')
@@ -200,23 +215,30 @@ def generate_boleta_pdf(order_data):
     cliente_data = [
         [
             Paragraph("<b>CLIENTE:</b>", style_bold),
-            Paragraph(nombre_cliente.upper(), style_normal),
+            Paragraph(html.escape(nombre_cliente.upper()), style_normal),
             Paragraph("<b>FECHA:</b>", style_bold),
-            Paragraph(fecha_emision, style_normal)
+            Paragraph(html.escape(str(fecha_emision)), style_normal)
         ],
         [
             Paragraph("<b>TELÉFONO:</b>", style_bold),
-            Paragraph(telefono_cliente, style_normal),
+            Paragraph(html.escape(str(telefono_cliente)), style_normal),
             Paragraph("<b>MEDIO PAGO:</b>", style_bold),
-            Paragraph(metodo_pago, style_normal)
+            Paragraph(html.escape(metodo_pago), style_normal)
         ],
         [
             Paragraph("<b>EMAIL:</b>", style_bold),
-            Paragraph(email_cliente, style_normal),
+            Paragraph(html.escape(str(email_cliente)), style_normal),
             Paragraph("<b>ESTADO:</b>", style_bold),
             Paragraph(estado_html, style_normal)
         ]
     ]
+    if conf_num or pay_id:
+        cliente_data.append([
+            Paragraph("<b>CONFIRMACIÓN:</b>" if conf_num else "", style_bold),
+            Paragraph(html.escape(f"#{conf_num.lstrip('#')}") if conf_num else "", style_normal),
+            Paragraph("<b>N.º PAGO:</b>" if pay_id else "", style_bold),
+            Paragraph(html.escape(pay_id) if pay_id else "", style_normal)
+        ])
 
     cliente_table = Table(cliente_data, colWidths=[2.6 * cm, 6.4 * cm, 3.2 * cm, 5.8 * cm])
     cliente_table.setStyle(TableStyle([

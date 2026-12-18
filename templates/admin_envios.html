@@ -141,6 +141,46 @@
                 </a>
               {% endif %}
             </div>
+            {% if (o.is_shopify or o.payment_method == 'shopify' or (o.link_token and o.link_token.startswith('SHOPIFY-'))) and (o.shopify_confirmation_number or o.payment_gateway or o.fraud_risk or (o.refund_status and o.refund_status in ('pending', 'failed', 'partial'))) %}
+            <div class="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
+              {% if o.shopify_confirmation_number %}
+                <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 font-mono">
+                  Confirmación #{{ o.shopify_confirmation_number.lstrip('#') }}
+                </span>
+              {% endif %}
+              {% if o.payment_gateway %}
+                <span class="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-medium">
+                  Pasarela: {{ o.payment_gateway }}
+                </span>
+              {% endif %}
+              {% if o.fraud_risk == 'high' %}
+                <span class="px-2 py-0.5 rounded-full bg-red-100 text-red-800 border border-red-300 font-bold" title="{{ o.fraud_message or 'Riesgo alto detectado por Shopify' }}">
+                  ⚠ Riesgo alto
+                </span>
+              {% elif o.fraud_risk == 'medium' %}
+                <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 font-bold" title="{{ o.fraud_message or 'Riesgo medio detectado por Shopify' }}">
+                  ⚠ Riesgo medio
+                </span>
+              {% elif o.fraud_risk == 'low' %}
+                <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold" title="{{ o.fraud_message or 'Riesgo bajo' }}">
+                  Riesgo bajo
+                </span>
+              {% endif %}
+              {% if o.refund_status == 'pending' %}
+                <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 font-bold">
+                  ⚠ Reembolso pendiente — verificar antes de despachar
+                </span>
+              {% elif o.refund_status == 'failed' %}
+                <span class="px-2 py-0.5 rounded-full bg-red-100 text-red-800 border border-red-300 font-bold">
+                  ⚠ Reembolso fallido — verificar antes de despachar
+                </span>
+              {% elif o.refund_status == 'partial' %}
+                <span class="px-2 py-0.5 rounded-full bg-orange-100 text-orange-900 border border-orange-300 font-bold">
+                  ⚠ Reembolso parcial{% if o.refund_amount %} (${{ "{:,}".format(o.refund_amount).replace(',', '.') }} CLP){% endif %} — verificar antes de despachar
+                </span>
+              {% endif %}
+            </div>
+            {% endif %}
           </div>
         </div>
 

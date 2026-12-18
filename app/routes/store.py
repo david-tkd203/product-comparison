@@ -932,8 +932,12 @@ def descargar_boleta_pedido(order_id):
         or str(order.get('link_token') or '').startswith('SHOPIFY-')
     )
     shopify_num = order.get('shopify_order_number') or ''
+    payment_gateway = str(order.get('payment_gateway') or '').strip()
     if is_shopify:
-        metodo_pago = f"Shopify Online ({shopify_num})" if shopify_num else 'Shopify Online'
+        if payment_gateway and payment_gateway != 'Shopify Online':
+            metodo_pago = f"{payment_gateway} ({shopify_num})" if shopify_num else payment_gateway
+        else:
+            metodo_pago = f"Shopify Online ({shopify_num})" if shopify_num else 'Shopify Online'
     else:
         metodo_pago = 'WhatsApp / Transferencia'
 
@@ -955,6 +959,11 @@ def descargar_boleta_pedido(order_id):
         'payment_status': payment_status,
         'payment_method': order.get('payment_method') or ('shopify' if is_shopify else 'whatsapp'),
         'shopify_order_number': shopify_num,
+        'shopify_confirmation_number': order.get('shopify_confirmation_number') or '',
+        'shopify_payment_id': order.get('shopify_payment_id') or '',
+        'payment_gateway': payment_gateway,
+        'refund_status': order.get('refund_status') or '',
+        'refund_amount': int(order.get('refund_amount') or 0),
         'metodo_pago': metodo_pago,
         'items': items
     }
@@ -970,15 +979,11 @@ def descargar_boleta_pedido(order_id):
     )
 
 
-@store_bp.route('/api/webhooks/shopify/order-paid', methods=['POST'])
-@csrf.exempt
-@limiter.exempt
-def shopify_webhook_order_paid():
+def _verify_shopify_webhook_hmac(db):
     """
-    Webhook que recibe notificación de Shopify cuando una orden es pagada.
-    1. Verifica HMAC contra SHOPIFY_WEBHOOK_SECRET, SHOPIFY_CLIENT_SECRET y settings.shopify_client_secret.
-    2. Ingesta la orden de forma idempotente (con deduplicación, dirección, stock, puntos y código de barras).
-    3. Envía correo de confirmación con Boleta PDF adjunta si es una orden nueva con email.
+    Valida la firma X-Shopify-Hmac-Sha256 (fail-closed si no hay secreto configurado)
+    y parsea el cuerpo JSON.
+    Retorna: (ok, payload_or_None, error_response_or_None, status_code).
     """
     import hmac
     import hashlib
@@ -988,9 +993,7 @@ def shopify_webhook_order_paid():
     logger = logging.getLogger('siyash.shopify.webhook')
     data_raw = request.get_data()
 
-    db = get_db()
     cur = db.cursor(dictionary=True)
-
     secrets_to_check = []
     for env_key in ('SHOPIFY_WEBHOOK_SECRET', 'SHOPIFY_CLIENT_SECRET'):
         val = (os.environ.get(env_key) or '').strip()
@@ -1011,11 +1014,11 @@ def shopify_webhook_order_paid():
     hmac_header = (request.headers.get('X-Shopify-Hmac-Sha256') or '').strip()
     if not secrets_to_check:
         logger.error("[SHOPIFY WEBHOOK] Rechazado (fail-closed): no hay secreto configurado (SHOPIFY_WEBHOOK_SECRET / SHOPIFY_CLIENT_SECRET)")
-        return jsonify({'ok': False, 'error': 'Webhook secret no configurado'}), 401
+        return False, None, jsonify({'ok': False, 'error': 'Webhook secret no configurado'}), 401
 
     if not hmac_header:
         logger.warning("[SHOPIFY WEBHOOK] Rechazado: falta cabecera X-Shopify-Hmac-Sha256")
-        return jsonify({'ok': False, 'error': 'HMAC faltante'}), 401
+        return False, None, jsonify({'ok': False, 'error': 'HMAC faltante'}), 401
 
     hmac_header_bytes = hmac_header.encode('utf-8')
     valid_hmac = False
@@ -1027,31 +1030,246 @@ def shopify_webhook_order_paid():
             break
     if not valid_hmac:
         logger.warning("[SHOPIFY WEBHOOK] Rechazado: firma HMAC inválida")
-        return jsonify({'ok': False, 'error': 'HMAC inválido'}), 401
+        return False, None, jsonify({'ok': False, 'error': 'HMAC inválido'}), 401
 
     try:
         payload = json.loads(data_raw.decode('utf-8'))
     except Exception:
-        return jsonify({'ok': False, 'error': 'JSON inválido'}), 400
+        return False, None, jsonify({'ok': False, 'error': 'JSON inválido'}), 400
 
+    if not isinstance(payload, dict):
+        return False, None, jsonify({'ok': False, 'error': 'Payload JSON inválido'}), 400
+
+    return True, payload, None, 200
+
+
+@store_bp.route('/api/webhooks/shopify/order-paid', methods=['POST'])
+@csrf.exempt
+@limiter.exempt
+def shopify_webhook_order_paid():
+    """
+    Webhook que recibe notificación de Shopify cuando una orden es pagada.
+    1. Verifica HMAC contra SHOPIFY_WEBHOOK_SECRET, SHOPIFY_CLIENT_SECRET y settings.
+    2. Ingesta la orden de forma idempotente (con dirección, stock, puntos, confirmación y pasarela).
+    3. En segundo plano enriquece transacciones/riesgo/eventos y envía boleta PDF si es nueva.
+    """
+    import logging
+
+    logger = logging.getLogger('siyash.shopify.webhook')
+    db = get_db()
+    ok_hmac, payload, err_resp, err_code = _verify_shopify_webhook_hmac(db)
+    if not ok_hmac:
+        return err_resp, err_code
+
+    cur = db.cursor(dictionary=True)
     from ..shopify_api import ingest_shopify_order
     local_order_id, created, email_ctx = ingest_shopify_order(cur, payload, send_email=True)
     if hasattr(db, 'commit'):
         db.commit()
 
-    if created and email_ctx and email_ctx.get('email'):
+    shopify_order_id = str(payload.get('id') or '').strip()
+    if local_order_id and (shopify_order_id or (created and email_ctx and email_ctx.get('email'))):
         app_obj = current_app._get_current_object()
 
-        def _send_confirmation_async(flask_app, ctx):
+        def _enrich_and_notify_async(flask_app, oid, sh_oid, order_payload, is_new, ctx):
             try:
                 with flask_app.app_context():
-                    from ..mailer import send_order_confirmation_email
-                    send_order_confirmation_email(ctx['email'], ctx, attach_boleta=True)
-            except Exception as e:
-                logger.warning(f"[SHOPIFY WEBHOOK ERROR] Error al enviar confirmación con boleta: {e}")
+                    if oid and sh_oid:
+                        try:
+                            from ..shopify_api import enrich_local_shopify_order
+                            bg_db = get_db()
+                            enr_res = enrich_local_shopify_order(oid, sh_oid, payload=order_payload, db=bg_db)
+                            enr = (enr_res or {}).get('enrichment') or {}
+                            if ctx is not None:
+                                if enr.get('payment_id') and not ctx.get('shopify_payment_id'):
+                                    ctx['shopify_payment_id'] = enr['payment_id']
+                                if enr.get('gateway') and (not ctx.get('payment_gateway') or ctx.get('payment_gateway') == 'Shopify Online'):
+                                    ctx['payment_gateway'] = enr['gateway']
+                                    ctx['metodo_pago'] = enr['gateway']
+                        except Exception as enr_err:
+                            logger.warning(f"[SHOPIFY WEBHOOK] Error enriqueciendo orden #{oid}: {enr_err}")
 
-        t = threading.Thread(target=_send_confirmation_async, args=(app_obj, email_ctx), daemon=True)
+                    if is_new and ctx and ctx.get('email'):
+                        try:
+                            from ..mailer import send_order_confirmation_email
+                            send_order_confirmation_email(ctx['email'], ctx, attach_boleta=True)
+                        except Exception as mail_err:
+                            logger.warning(f"[SHOPIFY WEBHOOK ERROR] Error al enviar confirmación con boleta: {mail_err}")
+            except Exception as e:
+                logger.warning(f"[SHOPIFY WEBHOOK ERROR] Error en hilo post-webhook order-paid: {e}")
+
+        t = threading.Thread(
+            target=_enrich_and_notify_async,
+            args=(app_obj, local_order_id, shopify_order_id, payload, bool(created), email_ctx),
+            daemon=True,
+        )
         t.start()
 
     return jsonify({'ok': True, 'local_order_id': local_order_id, 'created': bool(created)})
+
+
+@store_bp.route('/api/webhooks/shopify/order-updated', methods=['POST'])
+@csrf.exempt
+@limiter.exempt
+def shopify_webhook_order_updated():
+    """
+    Webhook que recibe actualizaciones de órdenes desde Shopify (orders/updated):
+    reembolsos, cancelaciones, cambios de estado financiero o cumplimiento.
+    """
+    import logging
+
+    logger = logging.getLogger('siyash.shopify.webhook')
+    db = get_db()
+    ok_hmac, payload, err_resp, err_code = _verify_shopify_webhook_hmac(db)
+    if not ok_hmac:
+        return err_resp, err_code
+
+    shopify_order_id = str(payload.get('id') or '').strip()
+    if not shopify_order_id:
+        return jsonify({'ok': True, 'ignored': True, 'reason': 'missing_order_id'})
+
+    financial_status = str(payload.get('financial_status') or '').strip().lower()
+    link_token = f"SHOPIFY-{shopify_order_id}"
+
+    cur = db.cursor(dictionary=True)
+    cur.execute(
+        "SELECT id FROM orders WHERE shopify_order_id = %s OR link_token = %s LIMIT 1",
+        [shopify_order_id, link_token]
+    )
+    existing = cur.fetchone()
+
+    if not existing and financial_status not in ('paid', 'partially_refunded', 'refunded', 'voided'):
+        return jsonify({'ok': True, 'ignored': True, 'reason': 'unpaid_order'})
+
+    from ..shopify_api import ingest_shopify_order
+    local_order_id, created, _ = ingest_shopify_order(cur, payload, send_email=False)
+    if hasattr(db, 'commit'):
+        db.commit()
+
+    if local_order_id:
+        app_obj = current_app._get_current_object()
+
+        def _enrich_updated_async(flask_app, oid, sh_oid, order_payload):
+            try:
+                with flask_app.app_context():
+                    from ..shopify_api import enrich_local_shopify_order
+                    enrich_local_shopify_order(oid, sh_oid, payload=order_payload, db=get_db())
+            except Exception as e:
+                logger.warning(f"[SHOPIFY WEBHOOK] Error enriqueciendo orden actualizada #{oid}: {e}")
+
+        t = threading.Thread(
+            target=_enrich_updated_async,
+            args=(app_obj, local_order_id, shopify_order_id, payload),
+            daemon=True,
+        )
+        t.start()
+
+    return jsonify({'ok': True, 'local_order_id': local_order_id, 'created': bool(created)})
+
+
+@store_bp.route('/api/webhooks/shopify/refund-created', methods=['POST'])
+@csrf.exempt
+@limiter.exempt
+def shopify_webhook_refund_created():
+    """
+    Webhook que recibe creación de reembolsos desde Shopify (refunds/create):
+    actualiza de inmediato refund_status/refund_amount y refresca en segundo plano
+    la orden completa + transacciones + eventos desde Shopify.
+    """
+    import logging
+
+    logger = logging.getLogger('siyash.shopify.webhook')
+    db = get_db()
+    ok_hmac, payload, err_resp, err_code = _verify_shopify_webhook_hmac(db)
+    if not ok_hmac:
+        return err_resp, err_code
+
+    shopify_order_id = str(payload.get('order_id') or '').strip()
+    if not shopify_order_id:
+        return jsonify({'ok': True, 'ignored': True, 'reason': 'missing_order_id'})
+
+    link_token = f"SHOPIFY-{shopify_order_id}"
+    cur = db.cursor(dictionary=True)
+    cur.execute(
+        """SELECT id, total, refund_status, refund_amount, shopify_financial_status, status, payment_status
+           FROM orders
+           WHERE shopify_order_id = %s OR link_token = %s
+           LIMIT 1""",
+        [shopify_order_id, link_token]
+    )
+    local_order = cur.fetchone()
+    if not local_order:
+        return jsonify({'ok': True, 'ignored': True, 'reason': 'order_not_found'})
+
+    from ..shopify_api import _compute_refund_telemetry
+    existing_fin = str(local_order.get('shopify_financial_status') or 'paid').strip().lower()
+    existing_refund_amt = int(local_order.get('refund_amount') or 0)
+    order_total = int(local_order.get('total') or 0)
+
+    payload_refund_status, payload_refund_amt = _compute_refund_telemetry(
+        {'financial_status': existing_fin, 'refunds': [payload]},
+        transactions=payload.get('transactions') or [],
+        financial_status_override=existing_fin,
+    )
+
+    immediate_amount = max(existing_refund_amt, payload_refund_amt)
+    if payload_refund_status == 'pending':
+        immediate_status = 'pending'
+    elif payload_refund_status == 'failed':
+        immediate_status = 'failed'
+    elif immediate_amount > 0:
+        if order_total > 0 and immediate_amount >= order_total:
+            immediate_status = 'refunded'
+        else:
+            immediate_status = 'partial'
+    else:
+        immediate_status = local_order.get('refund_status') or 'none'
+
+    if immediate_status == 'refunded':
+        cur.execute(
+            """UPDATE orders
+               SET refund_status = 'refunded',
+                   refund_amount = %s,
+                   shopify_financial_status = 'refunded',
+                   status = 'cancelado',
+                   payment_status = 'reembolsado',
+                   dispatch_stage = 'cancelado'
+               WHERE id = %s""",
+            [immediate_amount, local_order['id']]
+        )
+    else:
+        cur.execute(
+            """UPDATE orders
+               SET refund_status = %s,
+                   refund_amount = %s
+               WHERE id = %s""",
+            [immediate_status, immediate_amount, local_order['id']]
+        )
+
+    if hasattr(db, 'commit'):
+        db.commit()
+
+    app_obj = current_app._get_current_object()
+
+    def _refresh_after_refund_async(flask_app, oid, sh_oid):
+        try:
+            with flask_app.app_context():
+                from ..shopify_api import enrich_local_shopify_order
+                enrich_local_shopify_order(oid, sh_oid, payload=None, db=get_db(), fetch_order=True)
+        except Exception as e:
+            logger.warning(f"[SHOPIFY WEBHOOK] Error refrescando orden #{oid} tras refund-created: {e}")
+
+    t = threading.Thread(
+        target=_refresh_after_refund_async,
+        args=(app_obj, local_order['id'], shopify_order_id),
+        daemon=True,
+    )
+    t.start()
+
+    return jsonify({
+        'ok': True,
+        'local_order_id': local_order['id'],
+        'refund_status': immediate_status,
+        'refund_amount': immediate_amount,
+    })
 

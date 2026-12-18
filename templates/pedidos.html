@@ -98,7 +98,9 @@
                'bg-red-50 text-red-700' if o['status'] == 'cancelado' else
                'bg-amber-50 text-amber-700' }}">{{ o['status']|capitalize }}</span>
 
-          {% if is_paid %}
+          {% if o.get('payment_status') == 'reembolsado' %}
+            <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200">Reembolsado</span>
+          {% elif is_paid %}
             <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">Pagado</span>
           {% elif o['status'] == 'cancelado' or o.get('payment_status') == 'cancelado' %}
             <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200">Pago cancelado</span>
@@ -131,6 +133,47 @@
         <p class="text-xs text-slate-400">{{ o['created_at'].strftime('%d/%m/%Y %H:%M') if o['created_at'] else '' }}</p>
       </div>
     </div>
+
+    {% if is_shopify and (o.get('shopify_confirmation_number') or o.get('shopify_payment_id') or o.get('payment_gateway') or o.get('fraud_risk') or (o.get('refund_status') and o.get('refund_status') != 'none')) %}
+    <!-- Telemetría Shopify -->
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-3 py-2 mb-3 rounded-lg bg-indigo-50/50 border border-indigo-100 text-xs text-slate-700">
+      {% if o.get('shopify_confirmation_number') %}
+        <span><span class="text-slate-400">Confirmación:</span> <strong class="font-mono text-slate-900">#{{ o['shopify_confirmation_number'].lstrip('#') }}</strong></span>
+      {% endif %}
+      {% if o.get('shopify_payment_id') %}
+        <span><span class="text-slate-400">Pago n.º:</span> <strong class="font-mono text-slate-900">{{ o['shopify_payment_id'] }}</strong></span>
+      {% endif %}
+      {% if o.get('payment_gateway') %}
+        <span><span class="text-slate-400">Pasarela:</span> <strong class="text-slate-900">{{ o['payment_gateway'] }}</strong></span>
+      {% endif %}
+      {% if o.get('fraud_risk') == 'low' %}
+        <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200" title="{{ o.get('fraud_message') or 'Análisis de fraude Shopify: riesgo bajo' }}">Riesgo bajo</span>
+      {% elif o.get('fraud_risk') == 'medium' %}
+        <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300" title="{{ o.get('fraud_message') or 'Análisis de fraude Shopify: riesgo medio' }}">Riesgo medio</span>
+      {% elif o.get('fraud_risk') == 'high' %}
+        <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-100 text-red-800 border border-red-300" title="{{ o.get('fraud_message') or 'Análisis de fraude Shopify: riesgo alto' }}">Riesgo alto</span>
+      {% endif %}
+      {% set ref_st = o.get('refund_status') %}
+      {% set ref_amt = o.get('refund_amount') or 0 %}
+      {% if ref_st == 'pending' %}
+        <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+          Reembolso pendiente{% if ref_amt > 0 %} (${{ "{:,}".format(ref_amt).replace(',', '.') }} CLP){% endif %}
+        </span>
+      {% elif ref_st == 'failed' %}
+        <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-100 text-red-800 border border-red-300">
+          Reembolso fallido{% if ref_amt > 0 %} (${{ "{:,}".format(ref_amt).replace(',', '.') }} CLP){% endif %}
+        </span>
+      {% elif ref_st == 'partial' %}
+        <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-orange-100 text-orange-800 border border-orange-300">
+          Reembolso parcial{% if ref_amt > 0 %} (${{ "{:,}".format(ref_amt).replace(',', '.') }} CLP){% endif %}
+        </span>
+      {% elif ref_st == 'refunded' %}
+        <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-300">
+          Reembolsado{% if ref_amt > 0 %} (${{ "{:,}".format(ref_amt).replace(',', '.') }} CLP){% endif %}
+        </span>
+      {% endif %}
+    </div>
+    {% endif %}
 
     <!-- Items -->
     <div class="bg-slate-50 rounded-lg p-3 mb-3">
@@ -170,6 +213,59 @@
         {% endfor %}
       </div>
     </div>
+
+    {% set sh_txns = o.get('shopify_transactions') or [] %}
+    {% set sh_events = o.get('shopify_events') or [] %}
+    {% if sh_txns or sh_events %}
+    <details class="mb-3 rounded-lg border border-slate-200 bg-slate-50/70">
+      <summary class="cursor-pointer select-none px-3 py-2 text-xs font-semibold text-slate-700 hover:text-slate-900 flex items-center justify-between">
+        <span>Historial y transacciones Shopify ({{ sh_txns|length + sh_events|length }})</span>
+        <span class="text-[11px] font-normal text-slate-400">{{ sh_txns|length }} transacción(es) &bull; {{ sh_events|length }} evento(s)</span>
+      </summary>
+      <div class="px-3 pb-3 pt-1 border-t border-slate-200 space-y-3 text-xs">
+        {% if sh_txns %}
+        <div>
+          <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">Transacciones</p>
+          <div class="space-y-1.5">
+            {% for t in sh_txns %}
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded border border-slate-200">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="font-semibold uppercase text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">{{ t.get('kind') or 'txn' }}</span>
+                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded
+                  {{ 'bg-emerald-50 text-emerald-700 border border-emerald-200' if t.get('status') == 'success' else
+                     'bg-amber-50 text-amber-800 border border-amber-200' if t.get('status') == 'pending' else
+                     'bg-red-50 text-red-700 border border-red-200' }}">{{ t.get('status') or 'unknown' }}</span>
+                {% if t.get('gateway') %}<span class="text-slate-700 font-medium">{{ t.get('gateway') }}</span>{% endif %}
+                {% if t.get('payment_id') %}<span class="font-mono text-[11px] text-slate-500">ID: {{ t.get('payment_id') }}</span>{% endif %}
+                {% if t.get('message') %}<span class="text-slate-500">&mdash; {{ t.get('message') }}</span>{% endif %}
+              </div>
+              <div class="text-right shrink-0">
+                <span class="font-semibold text-slate-900">{{ t.get('amount') }} {{ t.get('currency') or 'CLP' }}</span>
+                {% if t.get('created_at') %}<span class="text-[10px] text-slate-400 ml-1.5">{{ t.get('created_at')[:16].replace('T', ' ') }}</span>{% endif %}
+              </div>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+        {% endif %}
+
+        {% if sh_events %}
+        <div>
+          <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">Cronología Shopify</p>
+          <ul class="space-y-1 border-l-2 border-indigo-200 pl-3">
+            {% for ev in sh_events %}
+            <li class="text-slate-700">
+              <span class="font-mono text-[10px] text-slate-400 mr-1.5">{{ ev.get('created_at')[:16].replace('T', ' ') if ev.get('created_at') else '' }}</span>
+              <span>{{ ev.get('message') }}</span>
+              {% if ev.get('author') %}<span class="text-[11px] text-slate-400 ml-1">({{ ev.get('author') }})</span>{% endif %}
+            </li>
+            {% endfor %}
+          </ul>
+        </div>
+        {% endif %}
+      </div>
+    </details>
+    {% endif %}
 
     <!-- Status actions -->
     <div class="flex flex-wrap items-center gap-2">

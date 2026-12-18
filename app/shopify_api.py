@@ -7,6 +7,7 @@ Gestiona sincronización de:
 
 import os
 import re
+import html
 import json
 import secrets
 import logging
@@ -830,9 +831,339 @@ def _parse_shopify_datetime(raw_dt):
         return None
 
 
-def ingest_shopify_order(cur, payload, send_email=False, decrement_stock=None):
+def _strip_html_tags(text):
+    """Elimina etiquetas HTML, decodifica entidades y colapsa espacios en texto plano seguro."""
+    if text is None:
+        return ''
+    cleaned = re.sub(r'<[^>]+>', ' ', str(text))
+    cleaned = html.unescape(cleaned)
+    return re.sub(r'\s+', ' ', cleaned).strip()
+
+
+def _format_gateway_name(raw_gateway):
+    """Formatea nombres de pasarela snake_case (ej. mercado_pago -> Mercado Pago) preservando nombres legibles."""
+    g = str(raw_gateway or '').strip()
+    if not g:
+        return None
+    if '_' in g and g == g.lower():
+        return g.replace('_', ' ').title()
+    return g
+
+
+def _compute_refund_telemetry(payload, transactions=None, financial_status_override=None):
     """
-    Ingesta una orden pagada de Shopify de forma idempotente (tanto desde webhook como desde sync pull).
+    Calcula (refund_status, refund_amount) combinando payload['refunds'] y las transacciones de Shopify,
+    evitando doble conteo por ID de transacción.
+    """
+    payload = payload if isinstance(payload, dict) else {}
+    shopify_financial_status = str(
+        financial_status_override
+        if financial_status_override is not None
+        else (payload.get('financial_status') or 'paid')
+    ).strip().lower()
+
+    seen_txn_ids = set()
+    has_pending = False
+    has_failed = False
+    success_sum = 0.0
+
+    def _inspect_refund_txn(t):
+        nonlocal has_pending, has_failed, success_sum
+        if not isinstance(t, dict):
+            return
+        kind = str(t.get('kind') or '').strip().lower()
+        if kind and kind != 'refund':
+            return
+        tid = str(t.get('id')).strip() if t.get('id') is not None else ''
+        if tid:
+            if tid in seen_txn_ids:
+                return
+            seen_txn_ids.add(tid)
+        st = str(t.get('status') or '').strip().lower()
+        if st == 'pending':
+            has_pending = True
+        elif st in ('failure', 'error'):
+            has_failed = True
+        elif st == 'success':
+            try:
+                amt = float(t.get('amount') or 0)
+            except (ValueError, TypeError):
+                amt = 0.0
+            if amt > 0:
+                success_sum += amt
+
+    for t in (transactions or []):
+        if isinstance(t, dict) and str(t.get('kind') or '').strip().lower() == 'refund':
+            _inspect_refund_txn(t)
+
+    for ref in (payload.get('refunds') or []):
+        if not isinstance(ref, dict):
+            continue
+        ref_txns = ref.get('transactions') or []
+        if ref_txns:
+            for rt in ref_txns:
+                _inspect_refund_txn(rt)
+        else:
+            rli_sum = 0.0
+            for rli in (ref.get('refund_line_items') or []):
+                if isinstance(rli, dict):
+                    try:
+                        rli_sum += float(rli.get('subtotal') or 0) + float(rli.get('total_tax') or 0)
+                    except (ValueError, TypeError):
+                        pass
+            adj_sum = 0.0
+            for adj in (ref.get('order_adjustments') or []):
+                if isinstance(adj, dict):
+                    try:
+                        adj_sum += float(adj.get('amount') or 0)
+                    except (ValueError, TypeError):
+                        pass
+            fallback_amt = rli_sum - adj_sum
+            if fallback_amt > 0:
+                success_sum += fallback_amt
+
+    refund_amount = max(0, int(round(success_sum)))
+    if has_pending:
+        refund_status = 'pending'
+    elif has_failed and shopify_financial_status != 'refunded':
+        refund_status = 'failed'
+    elif shopify_financial_status == 'refunded':
+        refund_status = 'refunded'
+    elif shopify_financial_status == 'partially_refunded' or refund_amount > 0:
+        refund_status = 'partial'
+    else:
+        refund_status = 'none'
+
+    return refund_status, refund_amount
+
+
+def fetch_shopify_order_enrichment(shop, token, shopify_order_id):
+    """
+    Consulta transacciones, análisis de riesgo y eventos de un pedido en Shopify Admin REST API.
+    Es best-effort: cada sub-consulta captura errores individualmente y nunca interrumpe la ingesta.
+    """
+    result = {
+        'transactions': [],
+        'payment_id': None,
+        'gateway': None,
+        'fraud_risk': None,
+        'fraud_message': None,
+        'events': [],
+    }
+    if not shop or not token or not shopify_order_id:
+        return result
+
+    shop_clean = str(shop).replace('https://', '').replace('http://', '').strip('/')
+    oid_clean = str(shopify_order_id).strip()
+
+    # 1. Transactions
+    try:
+        ok_t, _, body_t, _ = _shopify_request(
+            shop_clean, token, 'GET', f'orders/{oid_clean}/transactions.json', timeout=10
+        )
+        if ok_t and isinstance(body_t, dict):
+            cleaned_txns = []
+            for t in (body_t.get('transactions') or []):
+                if not isinstance(t, dict):
+                    continue
+                receipt = t.get('receipt') if isinstance(t.get('receipt'), dict) else {}
+                t_payment_id = (
+                    str(t.get('payment_id') or '').strip()
+                    or str(receipt.get('payment_id') or '').strip()
+                    or str(t.get('authorization') or '').strip()
+                    or (str(t.get('id')).strip() if t.get('id') is not None else '')
+                    or None
+                )
+                cleaned_txns.append({
+                    'id': str(t.get('id')) if t.get('id') is not None else None,
+                    'kind': str(t.get('kind') or '').strip().lower(),
+                    'status': str(t.get('status') or '').strip().lower(),
+                    'gateway': _format_gateway_name(t.get('gateway')),
+                    'amount': str(t.get('amount') or '0'),
+                    'currency': str(t.get('currency') or 'CLP').strip().upper(),
+                    'payment_id': t_payment_id,
+                    'authorization': str(t.get('authorization') or '').strip() or None,
+                    'message': _strip_html_tags(t.get('message')) or None,
+                    'created_at': str(t.get('created_at') or '').strip() or None,
+                })
+            result['transactions'] = cleaned_txns
+
+            primary_candidates = [t for t in cleaned_txns if t['kind'] in ('sale', 'capture')]
+            primary_candidates.sort(key=lambda t: 0 if t['status'] == 'success' else 1)
+            if not primary_candidates:
+                primary_candidates = cleaned_txns
+
+            for cand in primary_candidates:
+                if not result['payment_id'] and cand.get('payment_id'):
+                    result['payment_id'] = cand['payment_id']
+                if not result['gateway'] and cand.get('gateway'):
+                    result['gateway'] = cand['gateway']
+                if result['payment_id'] and result['gateway']:
+                    break
+    except Exception as e:
+        logger.warning(f"Error consultando transactions de orden Shopify {oid_clean}: {e}")
+
+    # 2. Risks
+    try:
+        ok_r, _, body_r, _ = _shopify_request(
+            shop_clean, token, 'GET', f'orders/{oid_clean}/risks.json', timeout=10
+        )
+        if ok_r and isinstance(body_r, dict):
+            rec_map = {'cancel': 'high', 'investigate': 'medium', 'accept': 'low'}
+            severity_rank = {'low': 1, 'medium': 2, 'high': 3}
+            best_rank = 0
+            for r in (body_r.get('risks') or []):
+                if not isinstance(r, dict):
+                    continue
+                rec = str(r.get('recommendation') or '').strip().lower()
+                mapped = rec_map.get(rec)
+                if not mapped:
+                    continue
+                rank = severity_rank[mapped]
+                msg = _strip_html_tags(r.get('message'))[:255] or None
+                if rank > best_rank:
+                    best_rank = rank
+                    result['fraud_risk'] = mapped
+                    result['fraud_message'] = msg
+                elif rank == best_rank and not result['fraud_message'] and msg:
+                    result['fraud_message'] = msg
+    except Exception as e:
+        logger.warning(f"Error consultando risks de orden Shopify {oid_clean}: {e}")
+
+    # 3. Events timeline
+    try:
+        ok_e, _, body_e, _ = _shopify_request(
+            shop_clean, token, 'GET', f'orders/{oid_clean}/events.json?limit=50', timeout=10
+        )
+        if ok_e and isinstance(body_e, dict):
+            cleaned_events = []
+            for ev in (body_e.get('events') or []):
+                if not isinstance(ev, dict):
+                    continue
+                msg = _strip_html_tags(ev.get('message') or ev.get('description') or ev.get('body') or '')
+                verb = str(ev.get('verb') or '').strip() or None
+                if not msg and not verb:
+                    continue
+                cleaned_events.append({
+                    'created_at': str(ev.get('created_at') or '').strip() or None,
+                    'message': msg,
+                    'verb': verb,
+                    'author': _strip_html_tags(ev.get('author')) or None,
+                })
+            cleaned_events.sort(key=lambda ev: str(ev.get('created_at') or ''), reverse=True)
+            result['events'] = cleaned_events
+    except Exception as e:
+        logger.warning(f"Error consultando events de orden Shopify {oid_clean}: {e}")
+
+    return result
+
+
+def enrich_local_shopify_order(order_id, shopify_order_id, payload=None, db=None, fetch_order=False):
+    """
+    Enriquece una orden Shopify ya guardada en local con transacciones, payment_id, pasarela,
+    reembolsos, análisis de fraude y cronología de eventos. Seguro para ejecutar en hilos daemon.
+    """
+    if not order_id or not shopify_order_id:
+        return {'ok': False, 'error': 'Faltan identificadores de orden'}
+
+    owns_db = False
+    if db is None:
+        from .db import get_db
+        db = get_db()
+        owns_db = True
+
+    try:
+        shop, token = get_shopify_credentials(db)
+        if not token:
+            return {'ok': False, 'error': 'Sin token de acceso de Shopify'}
+
+        cur = db.cursor(dictionary=True)
+        enrichment = fetch_shopify_order_enrichment(shop, token, shopify_order_id)
+
+        order_payload = payload if isinstance(payload, dict) else None
+        if fetch_order and order_payload is None:
+            try:
+                ok_o, _, body_o, _ = _shopify_request(
+                    shop, token, 'GET', f'orders/{str(shopify_order_id).strip()}.json', timeout=10
+                )
+                if ok_o and isinstance(body_o, dict) and isinstance(body_o.get('order'), dict):
+                    order_payload = body_o['order']
+            except Exception as e:
+                logger.warning(f"Error consultando orden completa Shopify {shopify_order_id}: {e}")
+
+        if order_payload is not None:
+            ingest_shopify_order(cur, order_payload, send_email=False, enrichment=enrichment)
+            if hasattr(db, 'commit'):
+                db.commit()
+            return {'ok': True, 'enrichment': enrichment}
+
+        cur.execute(
+            "SELECT shopify_financial_status, payment_gateway FROM orders WHERE id = %s LIMIT 1",
+            [order_id]
+        )
+        row = cur.fetchone() or {}
+        existing_fin = str(row.get('shopify_financial_status') or 'paid').strip().lower()
+
+        txns = enrichment.get('transactions') or []
+        events = enrichment.get('events') or []
+        refund_status, refund_amount = _compute_refund_telemetry(
+            {'financial_status': existing_fin},
+            transactions=txns,
+            financial_status_override=existing_fin,
+        )
+        refund_status_param = refund_status if (refund_status != 'none' or txns) else None
+
+        payment_id = (str(enrichment.get('payment_id') or '').strip()[:128]) or None
+        gateway = (str(enrichment.get('gateway') or '').strip()[:120]) or None
+        fraud_risk = (str(enrichment.get('fraud_risk') or '').strip().lower()[:20]) or None
+        fraud_message = (str(enrichment.get('fraud_message') or '').strip()[:255]) or None
+        txns_json = json.dumps(txns, ensure_ascii=False) if txns else None
+        events_json = json.dumps(events, ensure_ascii=False) if events else None
+
+        cur.execute(
+            """UPDATE orders
+               SET shopify_payment_id = COALESCE(%s, shopify_payment_id),
+                   payment_gateway = CASE
+                       WHEN %s IS NOT NULL AND %s != '' AND (payment_gateway IS NULL OR payment_gateway = '' OR payment_gateway = 'Shopify Online') THEN %s
+                       ELSE COALESCE(NULLIF(payment_gateway, ''), %s)
+                   END,
+                   refund_status = COALESCE(%s, refund_status, 'none'),
+                   refund_amount = GREATEST(COALESCE(refund_amount, 0), %s),
+                   fraud_risk = COALESCE(%s, fraud_risk),
+                   fraud_message = COALESCE(%s, fraud_message),
+                   shopify_transactions_json = COALESCE(%s, shopify_transactions_json),
+                   shopify_events_json = COALESCE(%s, shopify_events_json)
+               WHERE id = %s""",
+            [
+                payment_id,
+                gateway, gateway, gateway, gateway,
+                refund_status_param,
+                refund_amount,
+                fraud_risk,
+                fraud_message,
+                txns_json,
+                events_json,
+                order_id,
+            ]
+        )
+        if hasattr(db, 'commit'):
+            db.commit()
+        return {'ok': True, 'enrichment': enrichment}
+    except Exception as e:
+        logger.warning(f"Error enriqueciendo orden local #{order_id} (Shopify {shopify_order_id}): {e}")
+        return {'ok': False, 'error': str(e)}
+    finally:
+        if owns_db:
+            try:
+                db.close()
+            except Exception:
+                pass
+
+
+def ingest_shopify_order(cur, payload, send_email=False, decrement_stock=None, enrichment=None):
+    """
+    Ingesta una orden de Shopify de forma idempotente (tanto desde webhook como desde sync pull),
+    mapeando confirmación, pago, pasarela, reembolsos, riesgo de fraude y cronología.
     Retorna: (order_id, created_bool, email_context_or_None).
     """
     if not isinstance(payload, dict):
@@ -843,12 +1174,40 @@ def ingest_shopify_order(cur, payload, send_email=False, decrement_stock=None):
         return None, False, None
 
     financial_status = str(payload.get('financial_status') or 'paid').strip().lower()
-    if financial_status not in ('paid', 'partially_paid', ''):
+    if financial_status not in ('paid', 'partially_paid', 'partially_refunded', 'refunded', 'voided', ''):
         return None, False, None
+
+    enrichment = enrichment if isinstance(enrichment, dict) else {}
 
     raw_name = str(payload.get('name') or '').strip()
     order_number = payload.get('order_number')
     shopify_order_number = raw_name or (f"#{order_number}" if order_number else f"#{shopify_order_id}")
+
+    shopify_confirmation_number = (str(payload.get('confirmation_number') or '').strip()[:64]) or None
+    gateway_names = [str(g).strip() for g in (payload.get('payment_gateway_names') or []) if str(g).strip()]
+    payment_gateway = (', '.join(gateway_names) or enrichment.get('gateway') or 'Shopify Online')[:120]
+    shopify_payment_id = (
+        str(enrichment.get('payment_id') or '').strip()
+        or str(payload.get('checkout_id') or '').strip()
+        or str(payload.get('checkout_token') or '').strip()
+        or None
+    )
+    if shopify_payment_id:
+        shopify_payment_id = shopify_payment_id[:128]
+
+    shopify_financial_status = financial_status or 'paid'
+    refund_status, refund_amount = _compute_refund_telemetry(
+        payload,
+        transactions=enrichment.get('transactions'),
+        financial_status_override=shopify_financial_status,
+    )
+    fraud_risk = (str(enrichment.get('fraud_risk') or '').strip().lower()[:20]) or None
+    fraud_message = (str(enrichment.get('fraud_message') or '').strip()[:255]) or None
+
+    txns_list = enrichment.get('transactions') or []
+    events_list = enrichment.get('events') or []
+    shopify_transactions_json = json.dumps(txns_list, ensure_ascii=False) if txns_list else None
+    shopify_events_json = json.dumps(events_list, ensure_ascii=False) if events_list else None
 
     customer = payload.get('customer') or {}
     shipping = payload.get('shipping_address') or {}
@@ -905,9 +1264,26 @@ def ingest_shopify_order(cur, payload, send_email=False, decrement_stock=None):
     shipping_commune = ', '.join(commune_parts) or None
 
     fulfillment_status = str(payload.get('fulfillment_status') or '').strip().lower()
-    dispatch_stage = 'despachado' if fulfillment_status == 'fulfilled' else 'recibido'
+    if payload.get('cancelled_at') or shopify_financial_status == 'voided':
+        target_status = 'cancelado'
+        target_payment_status = 'cancelado'
+        target_stage = 'cancelado'
+    elif shopify_financial_status == 'refunded':
+        target_status = 'cancelado'
+        target_payment_status = 'reembolsado'
+        target_stage = 'cancelado'
+    else:
+        target_status = 'pagado'
+        target_payment_status = 'pagado'
+        target_stage = 'despachado' if fulfillment_status == 'fulfilled' else 'recibido'
 
     link_token = f"SHOPIFY-{shopify_order_id}"
+    gateway_preferred = payment_gateway if payment_gateway != 'Shopify Online' else None
+    refund_status_update = (
+        refund_status
+        if (refund_status != 'none' or bool(txns_list) or bool(payload.get('refunds')))
+        else None
+    )
 
     # Deduplicación estricta por shopify_order_id o link_token
     cur.execute(
@@ -921,8 +1297,91 @@ def ingest_shopify_order(cur, payload, send_email=False, decrement_stock=None):
     existing = cur.fetchone()
     if existing:
         existing_id = existing['id']
-        if str(existing.get('status') or '').strip().lower() == 'cancelado':
-            # No sobrescribir payment_status ni dispatch_stage si el admin canceló el pedido localmente
+        existing_cancelled = str(existing.get('status') or '').strip().lower() == 'cancelado'
+        if existing_cancelled:
+            # No sobrescribir un pedido cancelado localmente de vuelta a pagado; sí permitir marcar reembolsado
+            if target_payment_status == 'reembolsado':
+                cur.execute(
+                    """UPDATE orders
+                       SET shopify_order_id = COALESCE(NULLIF(shopify_order_id, ''), %s),
+                           shopify_order_number = COALESCE(NULLIF(shopify_order_number, ''), %s),
+                           shipping_address = COALESCE(NULLIF(shipping_address, ''), %s),
+                           shipping_commune = COALESCE(NULLIF(shipping_commune, ''), %s),
+                           email = COALESCE(NULLIF(email, ''), %s),
+                           payment_method = 'shopify',
+                           payment_status = 'reembolsado',
+                           shopify_confirmation_number = COALESCE(%s, shopify_confirmation_number),
+                           shopify_payment_id = COALESCE(%s, shopify_payment_id),
+                           payment_gateway = COALESCE(%s, NULLIF(payment_gateway, ''), %s),
+                           shopify_financial_status = COALESCE(%s, shopify_financial_status),
+                           refund_status = COALESCE(%s, refund_status, 'none'),
+                           refund_amount = GREATEST(COALESCE(refund_amount, 0), %s),
+                           fraud_risk = COALESCE(%s, fraud_risk),
+                           fraud_message = COALESCE(%s, fraud_message),
+                           shopify_transactions_json = COALESCE(%s, shopify_transactions_json),
+                           shopify_events_json = COALESCE(%s, shopify_events_json)
+                       WHERE id = %s""",
+                    [
+                        shopify_order_id,
+                        shopify_order_number,
+                        shipping_address,
+                        shipping_commune,
+                        email,
+                        shopify_confirmation_number,
+                        shopify_payment_id,
+                        gateway_preferred,
+                        payment_gateway,
+                        shopify_financial_status,
+                        refund_status_update,
+                        refund_amount,
+                        fraud_risk,
+                        fraud_message,
+                        shopify_transactions_json,
+                        shopify_events_json,
+                        existing_id,
+                    ]
+                )
+            else:
+                cur.execute(
+                    """UPDATE orders
+                       SET shopify_order_id = COALESCE(NULLIF(shopify_order_id, ''), %s),
+                           shopify_order_number = COALESCE(NULLIF(shopify_order_number, ''), %s),
+                           shipping_address = COALESCE(NULLIF(shipping_address, ''), %s),
+                           shipping_commune = COALESCE(NULLIF(shipping_commune, ''), %s),
+                           email = COALESCE(NULLIF(email, ''), %s),
+                           payment_method = 'shopify',
+                           shopify_confirmation_number = COALESCE(%s, shopify_confirmation_number),
+                           shopify_payment_id = COALESCE(%s, shopify_payment_id),
+                           payment_gateway = COALESCE(%s, NULLIF(payment_gateway, ''), %s),
+                           shopify_financial_status = COALESCE(%s, shopify_financial_status),
+                           refund_status = COALESCE(%s, refund_status, 'none'),
+                           refund_amount = GREATEST(COALESCE(refund_amount, 0), %s),
+                           fraud_risk = COALESCE(%s, fraud_risk),
+                           fraud_message = COALESCE(%s, fraud_message),
+                           shopify_transactions_json = COALESCE(%s, shopify_transactions_json),
+                           shopify_events_json = COALESCE(%s, shopify_events_json)
+                       WHERE id = %s""",
+                    [
+                        shopify_order_id,
+                        shopify_order_number,
+                        shipping_address,
+                        shipping_commune,
+                        email,
+                        shopify_confirmation_number,
+                        shopify_payment_id,
+                        gateway_preferred,
+                        payment_gateway,
+                        shopify_financial_status,
+                        refund_status_update,
+                        refund_amount,
+                        fraud_risk,
+                        fraud_message,
+                        shopify_transactions_json,
+                        shopify_events_json,
+                        existing_id,
+                    ]
+                )
+        elif target_status == 'cancelado':
             cur.execute(
                 """UPDATE orders
                    SET shopify_order_id = COALESCE(NULLIF(shopify_order_id, ''), %s),
@@ -930,7 +1389,20 @@ def ingest_shopify_order(cur, payload, send_email=False, decrement_stock=None):
                        shipping_address = COALESCE(NULLIF(shipping_address, ''), %s),
                        shipping_commune = COALESCE(NULLIF(shipping_commune, ''), %s),
                        email = COALESCE(NULLIF(email, ''), %s),
-                       payment_method = 'shopify'
+                       status = 'cancelado',
+                       payment_status = %s,
+                       payment_method = 'shopify',
+                       dispatch_stage = 'cancelado',
+                       shopify_confirmation_number = COALESCE(%s, shopify_confirmation_number),
+                       shopify_payment_id = COALESCE(%s, shopify_payment_id),
+                       payment_gateway = COALESCE(%s, NULLIF(payment_gateway, ''), %s),
+                       shopify_financial_status = COALESCE(%s, shopify_financial_status),
+                       refund_status = COALESCE(%s, refund_status, 'none'),
+                       refund_amount = GREATEST(COALESCE(refund_amount, 0), %s),
+                       fraud_risk = COALESCE(%s, fraud_risk),
+                       fraud_message = COALESCE(%s, fraud_message),
+                       shopify_transactions_json = COALESCE(%s, shopify_transactions_json),
+                       shopify_events_json = COALESCE(%s, shopify_events_json)
                    WHERE id = %s""",
                 [
                     shopify_order_id,
@@ -938,6 +1410,18 @@ def ingest_shopify_order(cur, payload, send_email=False, decrement_stock=None):
                     shipping_address,
                     shipping_commune,
                     email,
+                    target_payment_status,
+                    shopify_confirmation_number,
+                    shopify_payment_id,
+                    gateway_preferred,
+                    payment_gateway,
+                    shopify_financial_status,
+                    refund_status_update,
+                    refund_amount,
+                    fraud_risk,
+                    fraud_message,
+                    shopify_transactions_json,
+                    shopify_events_json,
                     existing_id,
                 ]
             )
@@ -954,7 +1438,17 @@ def ingest_shopify_order(cur, payload, send_email=False, decrement_stock=None):
                        dispatch_stage = CASE
                            WHEN dispatch_stage IS NULL OR dispatch_stage = '' OR dispatch_stage = 'pendiente_pago' THEN %s
                            ELSE dispatch_stage
-                       END
+                       END,
+                       shopify_confirmation_number = COALESCE(%s, shopify_confirmation_number),
+                       shopify_payment_id = COALESCE(%s, shopify_payment_id),
+                       payment_gateway = COALESCE(%s, NULLIF(payment_gateway, ''), %s),
+                       shopify_financial_status = COALESCE(%s, shopify_financial_status),
+                       refund_status = COALESCE(%s, refund_status, 'none'),
+                       refund_amount = GREATEST(COALESCE(refund_amount, 0), %s),
+                       fraud_risk = COALESCE(%s, fraud_risk),
+                       fraud_message = COALESCE(%s, fraud_message),
+                       shopify_transactions_json = COALESCE(%s, shopify_transactions_json),
+                       shopify_events_json = COALESCE(%s, shopify_events_json)
                    WHERE id = %s""",
                 [
                     shopify_order_id,
@@ -962,7 +1456,18 @@ def ingest_shopify_order(cur, payload, send_email=False, decrement_stock=None):
                     shipping_address,
                     shipping_commune,
                     email,
-                    dispatch_stage,
+                    target_stage,
+                    shopify_confirmation_number,
+                    shopify_payment_id,
+                    gateway_preferred,
+                    payment_gateway,
+                    shopify_financial_status,
+                    refund_status_update,
+                    refund_amount,
+                    fraud_risk,
+                    fraud_message,
+                    shopify_transactions_json,
+                    shopify_events_json,
                     existing_id,
                 ]
             )
@@ -1058,7 +1563,7 @@ def ingest_shopify_order(cur, payload, send_email=False, decrement_stock=None):
                 else:
                     logger.warning(f"Error auto-creando cliente {email} en ingest_shopify_order: {exc}")
 
-    puntos_ganados = int(total_price // 100) if (customer_id and total_price > 0) else 0
+    puntos_ganados = int(total_price // 100) if (customer_id and total_price > 0 and target_status != 'cancelado') else 0
     items_json = json.dumps(items, ensure_ascii=False)
 
     created_at_mysql = _parse_shopify_datetime(payload.get('created_at'))
@@ -1071,9 +1576,13 @@ def ingest_shopify_order(cur, payload, send_email=False, decrement_stock=None):
                        items_json, total, puntos_ganados, cupon_codigo, descuento,
                        status, payment_status, payment_method,
                        shopify_order_id, shopify_order_number,
-                       shipping_address, shipping_commune, dispatch_stage, created_at
+                       shipping_address, shipping_commune, dispatch_stage,
+                       shopify_confirmation_number, shopify_payment_id, payment_gateway,
+                       shopify_financial_status, refund_status, refund_amount,
+                       fraud_risk, fraud_message, shopify_transactions_json, shopify_events_json,
+                       created_at
                    )
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'pagado', 'pagado', 'shopify', %s, %s, %s, %s, %s, %s)""",
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'shopify', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
                 [
                     link_token,
                     customer_id,
@@ -1085,11 +1594,23 @@ def ingest_shopify_order(cur, payload, send_email=False, decrement_stock=None):
                     puntos_ganados,
                     cupon_codigo,
                     descuento,
+                    target_status,
+                    target_payment_status,
                     shopify_order_id,
                     shopify_order_number,
                     shipping_address,
                     shipping_commune,
-                    dispatch_stage,
+                    target_stage,
+                    shopify_confirmation_number,
+                    shopify_payment_id,
+                    payment_gateway,
+                    shopify_financial_status,
+                    refund_status,
+                    refund_amount,
+                    fraud_risk,
+                    fraud_message,
+                    shopify_transactions_json,
+                    shopify_events_json,
                     created_at_mysql,
                 ]
             )
@@ -1100,9 +1621,12 @@ def ingest_shopify_order(cur, payload, send_email=False, decrement_stock=None):
                        items_json, total, puntos_ganados, cupon_codigo, descuento,
                        status, payment_status, payment_method,
                        shopify_order_id, shopify_order_number,
-                       shipping_address, shipping_commune, dispatch_stage
+                       shipping_address, shipping_commune, dispatch_stage,
+                       shopify_confirmation_number, shopify_payment_id, payment_gateway,
+                       shopify_financial_status, refund_status, refund_amount,
+                       fraud_risk, fraud_message, shopify_transactions_json, shopify_events_json
                    )
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'pagado', 'pagado', 'shopify', %s, %s, %s, %s, %s)""",
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'shopify', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
                 [
                     link_token,
                     customer_id,
@@ -1114,11 +1638,23 @@ def ingest_shopify_order(cur, payload, send_email=False, decrement_stock=None):
                     puntos_ganados,
                     cupon_codigo,
                     descuento,
+                    target_status,
+                    target_payment_status,
                     shopify_order_id,
                     shopify_order_number,
                     shipping_address,
                     shipping_commune,
-                    dispatch_stage,
+                    target_stage,
+                    shopify_confirmation_number,
+                    shopify_payment_id,
+                    payment_gateway,
+                    shopify_financial_status,
+                    refund_status,
+                    refund_amount,
+                    fraud_risk,
+                    fraud_message,
+                    shopify_transactions_json,
+                    shopify_events_json,
                 ]
             )
     except Exception as exc:
@@ -1145,37 +1681,42 @@ def ingest_shopify_order(cur, payload, send_email=False, decrement_stock=None):
         )
 
     should_decrement_stock = (
-        bool(decrement_stock)
-        if decrement_stock is not None
-        else not (not send_email and fulfillment_status == 'fulfilled')
+        False
+        if target_status == 'cancelado'
+        else (
+            bool(decrement_stock)
+            if decrement_stock is not None
+            else not (not send_email and fulfillment_status == 'fulfilled')
+        )
     )
-    for it in items:
-        it_sku = it.get('sku')
-        it_qty = int(it.get('qty') or 1)
-        if it_sku and not str(it_sku).startswith('REW-'):
-            try:
-                if should_decrement_stock:
-                    cur.execute(
-                        """UPDATE products
-                           SET stock = GREATEST(0, COALESCE(stock, 0) - %s),
-                               sales_count = COALESCE(sales_count, 0) + %s,
-                               popularity_score = COALESCE(popularity_score, 0) + (%s * 20)
-                           WHERE sku = %s""",
-                        [it_qty, it_qty, it_qty, it_sku]
-                    )
-                else:
-                    cur.execute(
-                        """UPDATE products
-                           SET sales_count = COALESCE(sales_count, 0) + %s,
-                               popularity_score = COALESCE(popularity_score, 0) + (%s * 20)
-                           WHERE sku = %s""",
-                        [it_qty, it_qty, it_sku]
-                    )
-            except Exception as e:
-                logger.warning(f"Error actualizando stock/ventas para SKU {it_sku}: {e}")
+    if target_status != 'cancelado':
+        for it in items:
+            it_sku = it.get('sku')
+            it_qty = int(it.get('qty') or 1)
+            if it_sku and not str(it_sku).startswith('REW-'):
+                try:
+                    if should_decrement_stock:
+                        cur.execute(
+                            """UPDATE products
+                               SET stock = GREATEST(0, COALESCE(stock, 0) - %s),
+                                   sales_count = COALESCE(sales_count, 0) + %s,
+                                   popularity_score = COALESCE(popularity_score, 0) + (%s * 20)
+                               WHERE sku = %s""",
+                            [it_qty, it_qty, it_qty, it_sku]
+                        )
+                    else:
+                        cur.execute(
+                            """UPDATE products
+                               SET sales_count = COALESCE(sales_count, 0) + %s,
+                                   popularity_score = COALESCE(popularity_score, 0) + (%s * 20)
+                               WHERE sku = %s""",
+                            [it_qty, it_qty, it_sku]
+                        )
+                except Exception as e:
+                    logger.warning(f"Error actualizando stock/ventas para SKU {it_sku}: {e}")
 
     email_context = None
-    if email:
+    if email and target_status != 'cancelado':
         email_context = {
             'id': order_id,
             'nombre': nombre,
@@ -1187,10 +1728,13 @@ def ingest_shopify_order(cur, payload, send_email=False, decrement_stock=None):
             'cupon_codigo': cupon_codigo or '',
             'total': total_price,
             'puntos_ganados': puntos_ganados,
-            'payment_status': 'pagado',
+            'payment_status': target_payment_status,
             'payment_method': 'shopify',
             'shopify_order_number': shopify_order_number,
-            'metodo_pago': f"Shopify Online ({shopify_order_number})" if shopify_order_number else "Shopify Online",
+            'shopify_confirmation_number': shopify_confirmation_number,
+            'shopify_payment_id': shopify_payment_id,
+            'payment_gateway': payment_gateway,
+            'metodo_pago': payment_gateway,
         }
 
     return order_id, True, email_context
@@ -1241,7 +1785,7 @@ def sync_shopify_paid_orders(db=None):
             shop,
             token,
             'GET',
-            'orders.json?status=any&financial_status=paid&limit=100',
+            'orders.json?status=any&limit=100',
             timeout=15
         )
         if not ok:
@@ -1277,13 +1821,20 @@ def sync_shopify_paid_orders(db=None):
                 'status_code': status_code
             }
 
-        orders = body.get('orders') or []
+        raw_orders = body.get('orders') or []
+        orders = [
+            o for o in raw_orders
+            if isinstance(o, dict)
+            and str(o.get('financial_status') or '').strip().lower() in ('paid', 'partially_refunded', 'refunded')
+        ]
         cur = db.cursor(dictionary=True)
         count_new = 0
         count_existing = 0
 
         for order_payload in orders:
-            oid, created, _ = ingest_shopify_order(cur, order_payload, send_email=False)
+            sh_oid = str(order_payload.get('id') or '').strip()
+            enrichment = fetch_shopify_order_enrichment(shop, token, sh_oid)
+            oid, created, _ = ingest_shopify_order(cur, order_payload, send_email=False, enrichment=enrichment)
             if oid is not None:
                 if created:
                     count_new += 1
@@ -1475,6 +2026,101 @@ def sync_shopify_customers(db=None):
                 pass
 
 
+def _register_single_webhook(shop, access_token, topic, callback_url):
+    """Registra de forma idempotente un webhook específico en Shopify."""
+    ok_list, _, body_list, err_list = _shopify_request(
+        shop, access_token, 'GET', f'webhooks.json?topic={urllib.parse.quote(topic)}', timeout=10
+    )
+    if ok_list:
+        for wh in (body_list.get('webhooks') or []):
+            addr = str(wh.get('address') or '').strip().rstrip('/')
+            if addr == callback_url.strip().rstrip('/'):
+                return {
+                    'ok': True,
+                    'already_exists': True,
+                    'webhook_id': wh.get('id'),
+                    'topic': topic,
+                    'address': callback_url,
+                }
+
+    payload = {
+        "webhook": {
+            "topic": topic,
+            "address": callback_url,
+            "format": "json"
+        }
+    }
+    ok_create, status_create, body_create, err_create = _shopify_request(
+        shop, access_token, 'POST', 'webhooks.json', payload, timeout=10
+    )
+    if ok_create:
+        return {
+            'ok': True,
+            'created': True,
+            'webhook_id': (body_create.get('webhook') or {}).get('id'),
+            'topic': topic,
+            'address': callback_url,
+        }
+
+    return {
+        'ok': False,
+        'status_code': status_create,
+        'topic': topic,
+        'address': callback_url,
+        'error': str(err_create or err_list or f'No se pudo registrar webhook {topic}')
+    }
+
+
+def register_shopify_order_webhooks(
+    shop=None,
+    access_token=None,
+    base_url='https://siyash.cl',
+    db=None
+):
+    """
+    Asegura de forma idempotente los webhooks de pedidos y reembolsos de Shopify:
+    - orders/paid -> {base_url}/api/webhooks/shopify/order-paid
+    - orders/updated -> {base_url}/api/webhooks/shopify/order-updated
+    - refunds/create -> {base_url}/api/webhooks/shopify/refund-created
+    """
+    try:
+        if not shop or not access_token:
+            cred_shop, cred_token = get_shopify_credentials(db)
+            shop = shop or cred_shop
+            access_token = access_token or cred_token
+
+        if not access_token:
+            return {'ok': False, 'error': 'Sin token de acceso de Shopify.', 'webhooks': {}}
+
+        shop = shop.replace('https://', '').replace('http://', '').strip('/')
+        clean_base = str(base_url or 'https://siyash.cl').strip().rstrip('/')
+
+        targets = [
+            ('orders/paid', f'{clean_base}/api/webhooks/shopify/order-paid'),
+            ('orders/updated', f'{clean_base}/api/webhooks/shopify/order-updated'),
+            ('refunds/create', f'{clean_base}/api/webhooks/shopify/refund-created'),
+        ]
+        results = {}
+        errors = []
+        for topic, url in targets:
+            r = _register_single_webhook(shop, access_token, topic, url)
+            results[topic] = r
+            if not r.get('ok'):
+                errors.append(f"{topic}: {r.get('error')}")
+
+        all_ok = all(r.get('ok') for r in results.values())
+        any_ok = any(r.get('ok') for r in results.values())
+        return {
+            'ok': all_ok,
+            'any_ok': any_ok,
+            'webhooks': results,
+            'error': '; '.join(errors) if errors else None,
+        }
+    except Exception as e:
+        logger.warning(f"Error registrando webhooks de pedidos en Shopify: {e}")
+        return {'ok': False, 'error': str(e), 'webhooks': {}}
+
+
 def register_shopify_order_paid_webhook(
     shop=None,
     access_token=None,
@@ -1495,38 +2141,7 @@ def register_shopify_order_paid_webhook(
             return {'ok': False, 'error': 'Sin token de acceso de Shopify.'}
 
         shop = shop.replace('https://', '').replace('http://', '').strip('/')
-
-        ok_list, status_list, body_list, err_list = _shopify_request(
-            shop, access_token, 'GET', 'webhooks.json?topic=orders/paid', timeout=10
-        )
-        if ok_list:
-            for wh in (body_list.get('webhooks') or []):
-                addr = str(wh.get('address') or '').strip().rstrip('/')
-                if addr == callback_url.strip().rstrip('/'):
-                    return {'ok': True, 'already_exists': True, 'webhook_id': wh.get('id')}
-
-        payload = {
-            "webhook": {
-                "topic": "orders/paid",
-                "address": callback_url,
-                "format": "json"
-            }
-        }
-        ok_create, status_create, body_create, err_create = _shopify_request(
-            shop, access_token, 'POST', 'webhooks.json', payload, timeout=10
-        )
-        if ok_create:
-            return {
-                'ok': True,
-                'created': True,
-                'webhook_id': (body_create.get('webhook') or {}).get('id')
-            }
-
-        return {
-            'ok': False,
-            'status_code': status_create,
-            'error': str(err_create or err_list or 'No se pudo registrar webhook orders/paid')
-        }
+        return _register_single_webhook(shop, access_token, 'orders/paid', callback_url)
     except Exception as e:
         logger.warning(f"Error registrando webhook orders/paid en Shopify: {e}")
         return {'ok': False, 'error': str(e)}
