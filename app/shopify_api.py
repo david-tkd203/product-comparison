@@ -813,3 +813,491 @@ def sync_prices_to_shopify_variants(db=None, limit=200):
         time.sleep(0.15)
 
     return updated, errors, None
+
+
+def ingest_shopify_order(cur, payload, send_email=False, decrement_stock=None):
+    """
+    Ingesta una orden pagada de Shopify de forma idempotente (tanto desde webhook como desde sync pull).
+    Retorna: (order_id, created_bool, email_context_or_None).
+    """
+    if not isinstance(payload, dict):
+        return None, False, None
+
+    shopify_order_id = str(payload.get('id') or '').strip()
+    if not shopify_order_id:
+        return None, False, None
+
+    financial_status = str(payload.get('financial_status') or 'paid').strip().lower()
+    if financial_status not in ('paid', 'partially_paid', ''):
+        return None, False, None
+
+    raw_name = str(payload.get('name') or '').strip()
+    order_number = payload.get('order_number')
+    shopify_order_number = raw_name or (f"#{order_number}" if order_number else f"#{shopify_order_id}")
+
+    customer = payload.get('customer') or {}
+    shipping = payload.get('shipping_address') or {}
+    billing = payload.get('billing_address') or {}
+
+    email = (
+        payload.get('email')
+        or customer.get('email')
+        or payload.get('contact_email')
+        or ''
+    ).strip().lower() or None
+
+    first_name = (
+        shipping.get('first_name')
+        or customer.get('first_name')
+        or billing.get('first_name')
+        or ''
+    ).strip()
+    last_name = (
+        shipping.get('last_name')
+        or customer.get('last_name')
+        or billing.get('last_name')
+        or ''
+    ).strip()
+    nombre = (
+        shipping.get('name')
+        or f"{first_name} {last_name}".strip()
+        or billing.get('name')
+        or 'Cliente Shopify'
+    ).strip()
+
+    telefono = (
+        shipping.get('phone')
+        or customer.get('phone')
+        or payload.get('phone')
+        or billing.get('phone')
+        or ''
+    ).strip()
+
+    addr_parts = [
+        str(p).strip()
+        for p in (shipping.get('address1'), shipping.get('address2'))
+        if p and str(p).strip()
+    ]
+    shipping_address = ', '.join(addr_parts) or None
+
+    commune_parts = [
+        str(p).strip()
+        for p in (shipping.get('city'), shipping.get('province'))
+        if p and str(p).strip()
+    ]
+    if len(commune_parts) == 2 and commune_parts[0].lower() == commune_parts[1].lower():
+        commune_parts = [commune_parts[0]]
+    shipping_commune = ', '.join(commune_parts) or None
+
+    fulfillment_status = str(payload.get('fulfillment_status') or '').strip().lower()
+    dispatch_stage = 'despachado' if fulfillment_status == 'fulfilled' else 'recibido'
+
+    link_token = f"SHOPIFY-{shopify_order_id}"
+
+    # Deduplicación estricta por shopify_order_id o link_token
+    cur.execute(
+        """SELECT id, status, shopify_order_id, shopify_order_number, shipping_address,
+                  shipping_commune, email, payment_status, payment_method, dispatch_stage
+           FROM orders
+           WHERE shopify_order_id = %s OR link_token = %s
+           LIMIT 1""",
+        [shopify_order_id, link_token]
+    )
+    existing = cur.fetchone()
+    if existing:
+        existing_id = existing['id']
+        if str(existing.get('status') or '').strip().lower() == 'cancelado':
+            # No sobrescribir payment_status ni dispatch_stage si el admin canceló el pedido localmente
+            cur.execute(
+                """UPDATE orders
+                   SET shopify_order_id = COALESCE(NULLIF(shopify_order_id, ''), %s),
+                       shopify_order_number = COALESCE(NULLIF(shopify_order_number, ''), %s),
+                       shipping_address = COALESCE(NULLIF(shipping_address, ''), %s),
+                       shipping_commune = COALESCE(NULLIF(shipping_commune, ''), %s),
+                       email = COALESCE(NULLIF(email, ''), %s),
+                       payment_method = 'shopify'
+                   WHERE id = %s""",
+                [
+                    shopify_order_id,
+                    shopify_order_number,
+                    shipping_address,
+                    shipping_commune,
+                    email,
+                    existing_id,
+                ]
+            )
+        else:
+            cur.execute(
+                """UPDATE orders
+                   SET shopify_order_id = COALESCE(NULLIF(shopify_order_id, ''), %s),
+                       shopify_order_number = COALESCE(NULLIF(shopify_order_number, ''), %s),
+                       shipping_address = COALESCE(NULLIF(shipping_address, ''), %s),
+                       shipping_commune = COALESCE(NULLIF(shipping_commune, ''), %s),
+                       email = COALESCE(NULLIF(email, ''), %s),
+                       payment_status = 'pagado',
+                       payment_method = 'shopify',
+                       dispatch_stage = CASE
+                           WHEN dispatch_stage IS NULL OR dispatch_stage = '' OR dispatch_stage = 'pendiente_pago' THEN %s
+                           ELSE dispatch_stage
+                       END
+                   WHERE id = %s""",
+                [
+                    shopify_order_id,
+                    shopify_order_number,
+                    shipping_address,
+                    shipping_commune,
+                    email,
+                    dispatch_stage,
+                    existing_id,
+                ]
+            )
+        return existing_id, False, None
+
+    try:
+        total_price = int(round(float(payload.get('total_price') or 0)))
+    except (ValueError, TypeError):
+        total_price = 0
+
+    try:
+        descuento = int(round(float(payload.get('total_discounts') or 0)))
+    except (ValueError, TypeError):
+        descuento = 0
+
+    cupon_codigo = None
+    discount_codes = payload.get('discount_codes') or []
+    if isinstance(discount_codes, list) and discount_codes:
+        first_dc = discount_codes[0]
+        if isinstance(first_dc, dict):
+            cupon_codigo = str(first_dc.get('code') or '').strip().upper() or None
+        elif isinstance(first_dc, str):
+            cupon_codigo = first_dc.strip().upper() or None
+
+    line_items = payload.get('line_items') or []
+    items = []
+    for it in line_items:
+        raw_sku = str(it.get('sku') or '').strip()
+        variant_id = it.get('variant_id')
+        resolved_sku = raw_sku
+        resolved_linea = str(it.get('vendor') or '').strip()
+
+        if not resolved_sku and variant_id:
+            try:
+                cur.execute(
+                    "SELECT sku, linea FROM products WHERE shopify_variant_id = %s LIMIT 1",
+                    [str(variant_id)]
+                )
+                p_row = cur.fetchone()
+                if p_row and p_row.get('sku'):
+                    resolved_sku = p_row['sku']
+                    if not resolved_linea:
+                        resolved_linea = p_row.get('linea') or ''
+            except Exception:
+                pass
+
+        if not resolved_sku:
+            resolved_sku = f"SHPF-{variant_id or it.get('product_id') or '0'}"
+
+        try:
+            qty = max(1, int(it.get('quantity') or 1))
+        except (ValueError, TypeError):
+            qty = 1
+
+        try:
+            unit_price = int(round(float(it.get('price') or 0)))
+        except (ValueError, TypeError):
+            unit_price = 0
+
+        item_title = str(it.get('name') or it.get('title') or resolved_sku).strip()
+        items.append({
+            'sku': resolved_sku,
+            'nombre': item_title,
+            'linea': resolved_linea,
+            'qty': qty,
+            'precio': unit_price
+        })
+
+    customer_id = None
+    if email:
+        cur.execute("SELECT id, puntos FROM customers WHERE LOWER(email) = LOWER(%s) LIMIT 1", [email])
+        c_row = cur.fetchone()
+        if c_row:
+            customer_id = c_row['id']
+
+    puntos_ganados = int(total_price // 100) if (customer_id and total_price > 0) else 0
+    items_json = json.dumps(items, ensure_ascii=False)
+
+    created_at_mysql = None
+    raw_created_at = payload.get('created_at')
+    if raw_created_at:
+        try:
+            from datetime import timezone
+            dt = datetime.fromisoformat(str(raw_created_at).replace('Z', '+00:00'))
+            if dt.tzinfo is not None:
+                dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+            created_at_mysql = dt.strftime('%Y-%m-%d %H:%M:%S')
+        except Exception:
+            created_at_mysql = None
+
+    try:
+        if created_at_mysql:
+            cur.execute(
+                """INSERT INTO orders (
+                       link_token, customer_id, nombre, telefono, email,
+                       items_json, total, puntos_ganados, cupon_codigo, descuento,
+                       status, payment_status, payment_method,
+                       shopify_order_id, shopify_order_number,
+                       shipping_address, shipping_commune, dispatch_stage, created_at
+                   )
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'pagado', 'pagado', 'shopify', %s, %s, %s, %s, %s, %s)""",
+                [
+                    link_token,
+                    customer_id,
+                    nombre,
+                    telefono,
+                    email,
+                    items_json,
+                    total_price,
+                    puntos_ganados,
+                    cupon_codigo,
+                    descuento,
+                    shopify_order_id,
+                    shopify_order_number,
+                    shipping_address,
+                    shipping_commune,
+                    dispatch_stage,
+                    created_at_mysql,
+                ]
+            )
+        else:
+            cur.execute(
+                """INSERT INTO orders (
+                       link_token, customer_id, nombre, telefono, email,
+                       items_json, total, puntos_ganados, cupon_codigo, descuento,
+                       status, payment_status, payment_method,
+                       shopify_order_id, shopify_order_number,
+                       shipping_address, shipping_commune, dispatch_stage
+                   )
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'pagado', 'pagado', 'shopify', %s, %s, %s, %s, %s)""",
+                [
+                    link_token,
+                    customer_id,
+                    nombre,
+                    telefono,
+                    email,
+                    items_json,
+                    total_price,
+                    puntos_ganados,
+                    cupon_codigo,
+                    descuento,
+                    shopify_order_id,
+                    shopify_order_number,
+                    shipping_address,
+                    shipping_commune,
+                    dispatch_stage,
+                ]
+            )
+    except Exception as exc:
+        if getattr(exc, 'errno', None) == 1062:
+            cur.execute(
+                "SELECT id FROM orders WHERE shopify_order_id = %s OR link_token = %s LIMIT 1",
+                [shopify_order_id, link_token]
+            )
+            race_row = cur.fetchone()
+            return (race_row['id'] if race_row else None), False, None
+        raise
+
+    order_id = cur.lastrowid
+
+    barcode_val = f"SIY-ORD-{int(order_id):06d}"
+    cur.execute("UPDATE orders SET barcode_val = %s WHERE id = %s", [barcode_val, order_id])
+
+    if customer_id and puntos_ganados > 0:
+        cur.execute("UPDATE customers SET puntos = puntos + %s WHERE id = %s", [puntos_ganados, customer_id])
+        cur.execute(
+            """INSERT INTO customer_points_history (customer_id, puntos, motivo, order_id)
+               VALUES (%s, %s, %s, %s)""",
+            [customer_id, puntos_ganados, f'Compra Shopify {shopify_order_number} confirmada', order_id]
+        )
+
+    should_decrement_stock = (
+        bool(decrement_stock)
+        if decrement_stock is not None
+        else not (not send_email and fulfillment_status == 'fulfilled')
+    )
+    for it in items:
+        it_sku = it.get('sku')
+        it_qty = int(it.get('qty') or 1)
+        if it_sku and not str(it_sku).startswith('REW-'):
+            try:
+                if should_decrement_stock:
+                    cur.execute(
+                        """UPDATE products
+                           SET stock = GREATEST(0, COALESCE(stock, 0) - %s),
+                               sales_count = COALESCE(sales_count, 0) + %s,
+                               popularity_score = COALESCE(popularity_score, 0) + (%s * 20)
+                           WHERE sku = %s""",
+                        [it_qty, it_qty, it_qty, it_sku]
+                    )
+                else:
+                    cur.execute(
+                        """UPDATE products
+                           SET sales_count = COALESCE(sales_count, 0) + %s,
+                               popularity_score = COALESCE(popularity_score, 0) + (%s * 20)
+                           WHERE sku = %s""",
+                        [it_qty, it_qty, it_sku]
+                    )
+            except Exception as e:
+                logger.warning(f"Error actualizando stock/ventas para SKU {it_sku}: {e}")
+
+    email_context = None
+    if email:
+        email_context = {
+            'id': order_id,
+            'nombre': nombre,
+            'telefono': telefono,
+            'email': email,
+            'items': items,
+            'subtotal': total_price + descuento,
+            'descuento': descuento,
+            'cupon_codigo': cupon_codigo or '',
+            'total': total_price,
+            'puntos_ganados': puntos_ganados,
+            'payment_status': 'pagado',
+            'payment_method': 'shopify',
+            'shopify_order_number': shopify_order_number,
+            'metodo_pago': f"Shopify Online ({shopify_order_number})" if shopify_order_number else "Shopify Online",
+        }
+
+    return order_id, True, email_context
+
+
+def sync_shopify_paid_orders(db=None):
+    """
+    Consulta pedidos pagados en Shopify Admin API y los ingesta de forma idempotente en Siyash
+    sin enviar correos masivos por pedidos históricos.
+    """
+    owns_db = False
+    if db is None:
+        from .db import get_db
+        db = get_db()
+        owns_db = True
+
+    try:
+        shop, token = get_shopify_credentials(db)
+        if not token:
+            return {
+                'ok': False,
+                'error': 'Shopify no está conectado o falta el token de acceso. Autoriza la App en /admin/inventario.',
+                'needs_reauth': True
+            }
+
+        ok, status_code, body, err = _shopify_request(
+            shop,
+            token,
+            'GET',
+            'orders.json?status=any&financial_status=paid&limit=100',
+            timeout=15
+        )
+        if not ok:
+            if status_code in (401, 403):
+                return {
+                    'ok': False,
+                    'error': (
+                        f"Sin permiso para leer pedidos en Shopify (HTTP {status_code}). "
+                        "Falta el scope 'read_orders': vuelve a autorizar la App Shopify desde Inventario."
+                    ),
+                    'needs_reauth': True,
+                    'status_code': status_code
+                }
+            return {
+                'ok': False,
+                'error': f"Error consultando pedidos pagados en Shopify (HTTP {status_code}): {err}",
+                'needs_reauth': False,
+                'status_code': status_code
+            }
+
+        orders = body.get('orders') or []
+        cur = db.cursor(dictionary=True)
+        count_new = 0
+        count_existing = 0
+
+        for order_payload in orders:
+            oid, created, _ = ingest_shopify_order(cur, order_payload, send_email=False)
+            if oid is not None:
+                if created:
+                    count_new += 1
+                else:
+                    count_existing += 1
+
+        if hasattr(db, 'commit'):
+            db.commit()
+
+        return {
+            'ok': True,
+            'imported': count_new,
+            'existing': count_existing,
+            'total': len(orders)
+        }
+    finally:
+        if owns_db:
+            try:
+                db.close()
+            except Exception:
+                pass
+
+
+def register_shopify_order_paid_webhook(
+    shop=None,
+    access_token=None,
+    callback_url='https://siyash.cl/api/webhooks/shopify/order-paid',
+    db=None
+):
+    """
+    Asegura que exista el webhook 'orders/paid' apuntando a Siyash.
+    Es best-effort: nunca lanza excepciones ni rompe el flujo OAuth.
+    """
+    try:
+        if not shop or not access_token:
+            cred_shop, cred_token = get_shopify_credentials(db)
+            shop = shop or cred_shop
+            access_token = access_token or cred_token
+
+        if not access_token:
+            return {'ok': False, 'error': 'Sin token de acceso de Shopify.'}
+
+        shop = shop.replace('https://', '').replace('http://', '').strip('/')
+
+        ok_list, status_list, body_list, err_list = _shopify_request(
+            shop, access_token, 'GET', 'webhooks.json?topic=orders/paid', timeout=10
+        )
+        if ok_list:
+            for wh in (body_list.get('webhooks') or []):
+                addr = str(wh.get('address') or '').strip().rstrip('/')
+                if addr == callback_url.strip().rstrip('/'):
+                    return {'ok': True, 'already_exists': True, 'webhook_id': wh.get('id')}
+
+        payload = {
+            "webhook": {
+                "topic": "orders/paid",
+                "address": callback_url,
+                "format": "json"
+            }
+        }
+        ok_create, status_create, body_create, err_create = _shopify_request(
+            shop, access_token, 'POST', 'webhooks.json', payload, timeout=10
+        )
+        if ok_create:
+            return {
+                'ok': True,
+                'created': True,
+                'webhook_id': (body_create.get('webhook') or {}).get('id')
+            }
+
+        return {
+            'ok': False,
+            'status_code': status_create,
+            'error': str(err_create or err_list or 'No se pudo registrar webhook orders/paid')
+        }
+    except Exception as e:
+        logger.warning(f"Error registrando webhook orders/paid en Shopify: {e}")
+        return {'ok': False, 'error': str(e)}

@@ -340,8 +340,55 @@ def init_db():
     _add_column_if_missing(cur, 'orders', 'dispatch_stage', "VARCHAR(30) DEFAULT 'recibido'")
     _add_column_if_missing(cur, 'orders', 'package_photo', 'TEXT DEFAULT NULL')
     _add_column_if_missing(cur, 'orders', 'barcode_val', 'VARCHAR(100) DEFAULT NULL')
+    _add_column_if_missing(cur, 'orders', 'payment_status', "VARCHAR(20) DEFAULT 'pendiente'")
+    _add_column_if_missing(cur, 'orders', 'payment_method', "VARCHAR(30) DEFAULT 'whatsapp'")
+    _add_column_if_missing(cur, 'orders', 'shopify_order_id', 'VARCHAR(64) DEFAULT NULL')
+    _add_column_if_missing(cur, 'orders', 'shopify_order_number', 'VARCHAR(32) DEFAULT NULL')
     try:
         cur.execute('ALTER TABLE orders ADD INDEX idx_orders_customer (customer_id)')
+    except Exception:
+        pass
+    try:
+        cur.execute('ALTER TABLE orders ADD INDEX idx_orders_payment_status (payment_status)')
+    except Exception:
+        pass
+    try:
+        cur.execute('ALTER TABLE orders ADD UNIQUE INDEX uq_orders_shopify_order_id (shopify_order_id)')
+    except Exception:
+        pass
+
+    # Backfill idempotente para órdenes históricas (separar pagadas vs solicitudes pendientes por WhatsApp)
+    try:
+        cur.execute('''
+            UPDATE orders
+            SET payment_status = 'pagado',
+                payment_method = 'shopify',
+                shopify_order_id = REPLACE(link_token, 'SHOPIFY-', '')
+            WHERE link_token LIKE 'SHOPIFY-%'
+              AND (shopify_order_id IS NULL OR shopify_order_id = '')
+              AND status != 'cancelado'
+        ''')
+        cur.execute('''
+            UPDATE orders
+            SET payment_status = 'pagado'
+            WHERE status IN ('pagado', 'procesando', 'completado')
+              AND (payment_status IS NULL OR payment_status = 'pendiente')
+        ''')
+        cur.execute('''
+            UPDATE orders
+            SET payment_status = 'cancelado',
+                dispatch_stage = 'cancelado'
+            WHERE status = 'cancelado'
+              AND (payment_status IS NULL OR payment_status != 'cancelado' OR dispatch_stage != 'cancelado')
+        ''')
+        cur.execute('''
+            UPDATE orders
+            SET payment_status = 'pendiente',
+                dispatch_stage = 'pendiente_pago'
+            WHERE status = 'nuevo'
+              AND (payment_status IS NULL OR payment_status = 'pendiente')
+              AND (dispatch_stage IS NULL OR dispatch_stage = 'recibido')
+        ''')
     except Exception:
         pass
 

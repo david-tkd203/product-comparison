@@ -1,38 +1,107 @@
 {% extends "base.html" %}
 {% block content %}
-<h1 class="text-xl sm:text-2xl font-bold text-slate-900 mb-2">Pedidos Recibidos</h1>
-<p class="text-sm text-slate-500 mb-4 sm:mb-6">{{ orders|length }} pedidos</p>
+<div class="mb-4 sm:mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+  <div>
+    <h1 class="text-xl sm:text-2xl font-bold text-slate-900">Pedidos Recibidos</h1>
+    <p class="text-sm text-slate-500 mt-0.5">{{ orders|length }} pedido(s) mostrado(s)</p>
+  </div>
+  <div class="flex flex-wrap items-center gap-2">
+    <form method="POST" action="/admin/sync-shopify-orders" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+      <input type="hidden" name="next" value="/pedidos"/>
+      <button type="submit" class="px-3 py-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg shadow-sm inline-flex items-center gap-1.5 transition-colors">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+        Sincronizar Shopify
+      </button>
+    </form>
+    <a href="/admin/envios" class="px-3 py-2 text-xs font-medium border border-slate-200 hover:bg-slate-50 rounded-lg text-slate-700 transition-colors">
+      Ir a Despachos
+    </a>
+  </div>
+</div>
 
 <!-- Status filter -->
-<div class="flex flex-wrap gap-2 mb-4 sm:mb-6">
-  <a href="/pedidos" class="px-3 py-1.5 text-xs font-medium rounded-md {{ 'bg-indigo-600 text-white' if not status_filter else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">Todos</a>
-  <a href="/pedidos?status=nuevo" class="px-3 py-1.5 text-xs font-medium rounded-md {{ 'bg-indigo-600 text-white' if status_filter == 'nuevo' else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">Nuevos</a>
-  <a href="/pedidos?status=procesando" class="px-3 py-1.5 text-xs font-medium rounded-md {{ 'bg-indigo-600 text-white' if status_filter == 'procesando' else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">Procesando</a>
-  <a href="/pedidos?status=completado" class="px-3 py-1.5 text-xs font-medium rounded-md {{ 'bg-indigo-600 text-white' if status_filter == 'completado' else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">Completados</a>
-  <a href="/pedidos?status=cancelado" class="px-3 py-1.5 text-xs font-medium rounded-md {{ 'bg-indigo-600 text-white' if status_filter == 'cancelado' else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">Cancelados</a>
+{% set sc = status_counts if status_counts is defined else {} %}
+{% set cf = channel_filter if channel_filter is defined else 'all' %}
+<div class="flex flex-wrap items-center justify-between gap-3 mb-4 sm:mb-6">
+  <div class="flex flex-wrap gap-2">
+    <a href="/pedidos{% if cf != 'all' %}?channel={{ cf }}{% endif %}" class="px-3 py-1.5 text-xs font-medium rounded-md {{ 'bg-indigo-600 text-white' if not status_filter else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">
+      Todos{% if sc.get('all') is not none %} ({{ sc.get('all', 0) }}){% endif %}
+    </a>
+    <a href="/pedidos?status=nuevo{% if cf != 'all' %}&channel={{ cf }}{% endif %}" class="px-3 py-1.5 text-xs font-medium rounded-md {{ 'bg-indigo-600 text-white' if status_filter == 'nuevo' else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">
+      Nuevos{% if sc.get('nuevo') is not none %} ({{ sc.get('nuevo', 0) }}){% endif %}
+    </a>
+    <a href="/pedidos?status=pagado{% if cf != 'all' %}&channel={{ cf }}{% endif %}" class="px-3 py-1.5 text-xs font-medium rounded-md {{ 'bg-emerald-600 text-white' if status_filter == 'pagado' else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">
+      Pagados{% if sc.get('pagado') is not none %} ({{ sc.get('pagado', 0) }}){% endif %}
+    </a>
+    <a href="/pedidos?status=procesando{% if cf != 'all' %}&channel={{ cf }}{% endif %}" class="px-3 py-1.5 text-xs font-medium rounded-md {{ 'bg-indigo-600 text-white' if status_filter == 'procesando' else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">
+      Procesando{% if sc.get('procesando') is not none %} ({{ sc.get('procesando', 0) }}){% endif %}
+    </a>
+    <a href="/pedidos?status=completado{% if cf != 'all' %}&channel={{ cf }}{% endif %}" class="px-3 py-1.5 text-xs font-medium rounded-md {{ 'bg-indigo-600 text-white' if status_filter == 'completado' else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">
+      Completados{% if sc.get('completado') is not none %} ({{ sc.get('completado', 0) }}){% endif %}
+    </a>
+    <a href="/pedidos?status=cancelado{% if cf != 'all' %}&channel={{ cf }}{% endif %}" class="px-3 py-1.5 text-xs font-medium rounded-md {{ 'bg-indigo-600 text-white' if status_filter == 'cancelado' else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">
+      Cancelados{% if sc.get('cancelado') is not none %} ({{ sc.get('cancelado', 0) }}){% endif %}
+    </a>
+  </div>
+
+  <!-- Channel filter -->
+  <div class="flex items-center gap-1.5 text-xs">
+    <span class="text-slate-400 font-medium">Canal:</span>
+    <a href="/pedidos?{% if status_filter %}status={{ status_filter }}&{% endif %}channel=all" class="px-2.5 py-1 rounded {{ 'bg-slate-900 text-white' if cf == 'all' else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">Todos</a>
+    <a href="/pedidos?{% if status_filter %}status={{ status_filter }}&{% endif %}channel=shopify" class="px-2.5 py-1 rounded {{ 'bg-indigo-600 text-white' if cf == 'shopify' else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">Shopify</a>
+    <a href="/pedidos?{% if status_filter %}status={{ status_filter }}&{% endif %}channel=whatsapp" class="px-2.5 py-1 rounded {{ 'bg-teal-600 text-white' if cf == 'whatsapp' else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">WhatsApp</a>
+  </div>
 </div>
 
 {% if orders %}
 <div class="space-y-4">
   {% for o in orders %}
+  {% set is_paid = o.get('is_paid') if o.get('is_paid') is not none else (o.get('payment_status') == 'pagado' or o['status'] in ('pagado', 'procesando', 'completado')) %}
+  {% set is_shopify = o.get('is_shopify') if o.get('is_shopify') is not none else (o.get('payment_method') == 'shopify' or (o.get('link_token') and o.get('link_token').startswith('SHOPIFY-'))) %}
+  {% set channel_label = o.get('channel_label') or (('Shopify ' ~ (o.get('shopify_order_number') or ''))|trim if is_shopify else 'WhatsApp') %}
   <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 sm:p-5">
     <!-- Header -->
     <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3 mb-3">
       <div class="min-w-0">
         <div class="flex items-center gap-2 mb-1 flex-wrap">
           <span class="text-xs font-semibold px-2 py-0.5 rounded-full
-            {{ 'bg-green-50 text-green-700' if o['status'] == 'completado' else
+            {{ 'bg-emerald-50 text-emerald-700 border border-emerald-200' if o['status'] == 'pagado' else
+               'bg-green-50 text-green-700' if o['status'] == 'completado' else
                'bg-blue-50 text-blue-700' if o['status'] == 'procesando' else
                'bg-red-50 text-red-700' if o['status'] == 'cancelado' else
                'bg-amber-50 text-amber-700' }}">{{ o['status']|capitalize }}</span>
+
+          {% if is_paid %}
+            <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">Pagado</span>
+          {% elif o['status'] == 'cancelado' or o.get('payment_status') == 'cancelado' %}
+            <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200">Pago cancelado</span>
+          {% else %}
+            <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">Pendiente de pago</span>
+          {% endif %}
+
+          {% if is_shopify %}
+            <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">{{ channel_label }}</span>
+          {% else %}
+            <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200">WhatsApp</span>
+          {% endif %}
+
           <span class="text-xs text-slate-400">#{{ o['id'] }}</span>
         </div>
         <h3 class="text-base font-semibold text-slate-900">{{ o['nombre'] }}</h3>
-        <p class="text-sm text-slate-500">{{ o['telefono'] }}</p>
+        <p class="text-sm text-slate-500">
+          {{ o['telefono'] }}
+          {% if o.get('email') %}&bull; {{ o['email'] }}{% endif %}
+        </p>
+        {% if o.get('shipping_address') or o.get('shipping_commune') %}
+        <p class="text-xs text-slate-400 mt-0.5">
+          Envío: {{ o.get('shipping_address') or '' }}{% if o.get('shipping_address') and o.get('shipping_commune') %}, {% endif %}{{ o.get('shipping_commune') or '' }}
+        </p>
+        {% endif %}
       </div>
       <div class="text-left sm:text-right shrink-0">
         <p class="text-lg font-bold text-indigo-700">${{ "{:,}".format(o['total']).replace(',', '.') }}</p>
-        <p class="text-xs text-slate-400">Tienda online</p>
+        <p class="text-xs font-medium {{ 'text-indigo-600' if is_shopify else 'text-teal-700' }}">{{ channel_label }}</p>
         <p class="text-xs text-slate-400">{{ o['created_at'].strftime('%d/%m/%Y %H:%M') if o['created_at'] else '' }}</p>
       </div>
     </div>
@@ -77,31 +146,49 @@
     </div>
 
     <!-- Status actions -->
-    <div class="flex flex-wrap gap-2">
+    <div class="flex flex-wrap items-center gap-2">
+      {% if not is_paid and o['status'] != 'cancelado' %}
       <form method="post" action="/pedidos/{{ o['id'] }}/status" class="inline">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+        <input type="hidden" name="status" value="pagado">
+        <button type="submit" class="px-3.5 py-1.5 text-xs font-bold rounded-md bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm transition-colors">
+          Confirmar Pago
+        </button>
+      </form>
+      {% endif %}
+
+      <form method="post" action="/pedidos/{{ o['id'] }}/status" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
         <input type="hidden" name="status" value="nuevo">
         <button type="submit" class="px-3 py-1 text-xs font-medium rounded-md bg-amber-50 text-amber-700 hover:bg-amber-100 {{ 'ring-1 ring-amber-300' if o['status'] == 'nuevo' }}">Nuevo</button>
       </form>
       <form method="post" action="/pedidos/{{ o['id'] }}/status" class="inline">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+        <input type="hidden" name="status" value="pagado">
+        <button type="submit" class="px-3 py-1 text-xs font-medium rounded-md bg-emerald-50 text-emerald-700 hover:bg-emerald-100 {{ 'ring-1 ring-emerald-300' if o['status'] == 'pagado' }}">Pagado</button>
+      </form>
+      <form method="post" action="/pedidos/{{ o['id'] }}/status" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
         <input type="hidden" name="status" value="procesando">
         <button type="submit" class="px-3 py-1 text-xs font-medium rounded-md bg-blue-50 text-blue-700 hover:bg-blue-100 {{ 'ring-1 ring-blue-300' if o['status'] == 'procesando' }}">Procesando</button>
       </form>
       <form method="post" action="/pedidos/{{ o['id'] }}/status" class="inline">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
         <input type="hidden" name="status" value="completado">
         <button type="submit" class="px-3 py-1 text-xs font-medium rounded-md bg-green-50 text-green-700 hover:bg-green-100 {{ 'ring-1 ring-green-300' if o['status'] == 'completado' }}">Completado</button>
       </form>
       <form method="post" action="/pedidos/{{ o['id'] }}/status" class="inline">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
         <input type="hidden" name="status" value="cancelado">
         <button type="submit" class="px-3 py-1 text-xs font-medium rounded-md bg-red-50 text-red-700 hover:bg-red-100 {{ 'ring-1 ring-red-300' if o['status'] == 'cancelado' }}">Cancelado</button>
       </form>
+
+      {% if is_paid %}
       <a href="/pedido/{{ o['id'] }}/boleta" target="_blank" class="px-3 py-1 text-xs font-medium rounded-md bg-slate-900 text-white hover:bg-black inline-flex items-center gap-1.5 transition-colors">
         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
         Boleta PDF
       </a>
+      {% endif %}
     </div>
   </div>
   {% endfor %}

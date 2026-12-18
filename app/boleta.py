@@ -119,7 +119,36 @@ def generate_boleta_pdf(order_data):
     nombre_cliente = order_data.get('nombre') or 'Cliente General'
     telefono_cliente = order_data.get('telefono') or 'No especificado'
     email_cliente = order_data.get('email') or 'contacto@siyash.cl'
-    metodo_pago = order_data.get('metodo_pago') or 'Shopify Payments / Webpay'
+
+    raw_payment_status = str(order_data.get('payment_status') or '').strip().lower()
+    raw_status = str(order_data.get('status') or '').strip().lower()
+    if raw_payment_status == 'pagado' or raw_status in ('pagado', 'procesando', 'completado'):
+        is_paid = True
+        estado_html = "<font color='#000000'><b>PAGADO Y CONFIRMADO</b></font>"
+        total_label = "<b>TOTAL PAGADO (CLP):</b>"
+    elif raw_payment_status == 'cancelado' or raw_status == 'cancelado':
+        is_paid = False
+        estado_html = "<font color='#991b1b'><b>CANCELADO</b></font>"
+        total_label = "<b>TOTAL (CLP):</b>"
+    elif raw_payment_status == 'pendiente' or raw_status == 'nuevo':
+        is_paid = False
+        estado_html = "<font color='#b45309'><b>PENDIENTE DE PAGO</b></font>"
+        total_label = "<b>TOTAL A PAGAR (CLP):</b>"
+    else:
+        is_paid = True
+        estado_html = "<font color='#000000'><b>PAGADO Y CONFIRMADO</b></font>"
+        total_label = "<b>TOTAL PAGADO (CLP):</b>"
+
+    payment_method = str(order_data.get('payment_method') or '').strip().lower()
+    shopify_num = str(order_data.get('shopify_order_number') or '').strip()
+    if order_data.get('metodo_pago'):
+        metodo_pago = order_data['metodo_pago']
+    elif payment_method == 'shopify':
+        metodo_pago = f"Shopify Online ({shopify_num})" if shopify_num else 'Shopify Online'
+    elif payment_method == 'whatsapp':
+        metodo_pago = 'WhatsApp / Transferencia'
+    else:
+        metodo_pago = 'Shopify Online'
 
     # --- 1. CABECERA: LOGO / EMISOR (IZQ) + RECUADRO DE COMPROBANTE (DER) ---
     logo_path = os.path.join(os.path.dirname(__file__), '..', 'static', 'img', 'LogoSiyash-01-t.png')
@@ -185,7 +214,7 @@ def generate_boleta_pdf(order_data):
             Paragraph("<b>EMAIL:</b>", style_bold),
             Paragraph(email_cliente, style_normal),
             Paragraph("<b>ESTADO:</b>", style_bold),
-            Paragraph("<font color='#000000'><b>PAGADO Y CONFIRMADO</b></font>", style_normal)
+            Paragraph(estado_html, style_normal)
         ]
     ]
 
@@ -276,7 +305,10 @@ def generate_boleta_pdf(order_data):
     total = int(order_data.get('total', total_bruto))
     descuento = int(order_data.get('descuento') or 0)
     cupon_codigo = order_data.get('cupon_codigo') or ''
-    puntos_ganados = int(order_data.get('puntos_ganados') or (total // 100))
+    if is_paid:
+        puntos_ganados = int(order_data.get('puntos_ganados') if order_data.get('puntos_ganados') is not None else (total // 100))
+    else:
+        puntos_ganados = 0
 
     resumen_data = [
         [
@@ -293,7 +325,7 @@ def generate_boleta_pdf(order_data):
         ])
 
     resumen_data.append([
-        Paragraph("<b>TOTAL PAGADO (CLP):</b>", ParagraphStyle('TotLabel', parent=style_bold, fontSize=11)),
+        Paragraph(total_label, ParagraphStyle('TotLabel', parent=style_bold, fontSize=11)),
         Paragraph(f"<b>${total:,.0f}</b>".replace(',', '.'), ParagraphStyle('TotVal', parent=style_bold, fontSize=13, alignment=2))
     ])
 

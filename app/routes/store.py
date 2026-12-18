@@ -1,9 +1,11 @@
 import json
+import os
+import threading
 import time
 from datetime import datetime
 import urllib.parse
-from flask import Blueprint, render_template, request, jsonify, session
-from .. import csrf
+from flask import Blueprint, current_app, render_template, request, jsonify, session
+from .. import csrf, limiter
 
 from ..db import get_db
 from ..utils import _norm_genero, _genero_sql_conds, AROMA_FAMILIES, _classify_family
@@ -586,16 +588,20 @@ def api_pedido():
     db.autocommit = False
     try:
         cur = db.cursor(dictionary=True)
-        final_items = []
-        errors = []
+        aggregated_items = {}
         for it in items:
             sku = str(it.get('sku') or '').strip()
+            if not sku:
+                continue
             try:
                 qty = min(99, max(1, int(it.get('qty') or 1)))
             except (TypeError, ValueError):
                 qty = 1
-            if not sku:
-                continue
+            aggregated_items[sku] = min(99, aggregated_items.get(sku, 0) + qty)
+
+        final_items = []
+        errors = []
+        for sku, qty in aggregated_items.items():
             cur.execute('''SELECT sku, nombre, linea, stock, precio_venta, en_cyber, descuento_cyber_pct
                            FROM products
                            WHERE sku = %s AND is_active = 1 AND stock > 0''',
@@ -667,22 +673,21 @@ def api_pedido():
             total = subtotal
 
         items_json = json.dumps(final_items, ensure_ascii=False)
+        email = session.get('customer_email') or (data.get('email') or '').strip().lower() or None
 
-        if customer_id:
-            puntos_ganados = int(total // 100)
-            cur.execute('''INSERT INTO orders (link_token, customer_id, nombre, telefono, items_json, total, puntos_ganados, cupon_codigo, descuento, status)
-                           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'nuevo')''',
-                        ['WEB', customer_id, nombre, telefono, items_json, total, puntos_ganados, cupon_codigo or None, descuento])
-            order_id = cur.lastrowid
-            cur.execute('UPDATE customers SET puntos = puntos + %s WHERE id = %s', [puntos_ganados, customer_id])
-            cur.execute('''INSERT INTO customer_points_history (customer_id, puntos, motivo, order_id)
-                           VALUES (%s, %s, %s, %s)''',
-                        [customer_id, puntos_ganados, 'Compra de perfumes', order_id])
-        else:
-            cur.execute('''INSERT INTO orders (link_token, customer_id, nombre, telefono, items_json, total, puntos_ganados, cupon_codigo, descuento, status)
-                           VALUES (%s, NULL, %s, %s, %s, %s, 0, %s, %s, 'nuevo')''',
-                        ['WEB', nombre, telefono, items_json, total, cupon_codigo or None, descuento])
-            order_id = cur.lastrowid
+        # Solicitud vía WhatsApp: queda pendiente de pago hasta confirmación administrativa.
+        # No acredita puntos ni entra a /admin/envios hasta que el pago sea confirmado.
+        cur.execute('''INSERT INTO orders (
+                           link_token, customer_id, nombre, telefono, email,
+                           items_json, total, puntos_ganados, cupon_codigo, descuento,
+                           status, payment_status, payment_method, dispatch_stage
+                       )
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, 0, %s, %s, 'nuevo', 'pendiente', 'whatsapp', 'pendiente_pago')''',
+                    ['WHATSAPP', customer_id, nombre, telefono, email, items_json, total, cupon_codigo or None, descuento])
+        order_id = cur.lastrowid
+
+        barcode_val = f"SIY-ORD-{int(order_id):06d}"
+        cur.execute('UPDATE orders SET barcode_val = %s WHERE id = %s', [barcode_val, order_id])
         
         if valid_redemption:
             cur.execute(
@@ -702,9 +707,25 @@ def api_pedido():
                                SET stock = stock - %s,
                                    sales_count = COALESCE(sales_count, 0) + %s,
                                    popularity_score = COALESCE(popularity_score, 0) + (%s * 20)
-                               WHERE sku = %s''', [i['qty'], i['qty'], i['qty'], i['sku']])
+                               WHERE sku = %s AND stock >= %s''',
+                            [i['qty'], i['qty'], i['qty'], i['sku'], i['qty']])
+                if cur.rowcount == 0:
+                    db.rollback()
+                    return jsonify({'ok': False, 'error': f"{i['nombre']}: stock insuficiente"}), 409
             
         db.commit()
+
+        wa_lines = [f"Hola Siyash! Acabo de registrar mi solicitud #{order_id} a nombre de {nombre}:"]
+        for it in final_items:
+            line_total_fmt = f"${it['precio'] * it['qty']:,}".replace(',', '.')
+            wa_lines.append(f"- {it['qty']}x {it['nombre']} ({line_total_fmt})")
+        if descuento > 0 and cupon_codigo:
+            desc_fmt = f"${descuento:,}".replace(',', '.')
+            wa_lines.append(f"Cupón {cupon_codigo}: -{desc_fmt}")
+        total_fmt = f"${total:,}".replace(',', '.')
+        wa_lines.append(f"Total: {total_fmt} CLP")
+        wa_lines.append("Quedo atento(a) para coordinar el pago y despacho.")
+        whatsapp_url = f"https://wa.me/56966677525?text={urllib.parse.quote(chr(10).join(wa_lines))}"
 
         if session.get('customer_email'):
             try:
@@ -721,7 +742,13 @@ def api_pedido():
             except Exception as e:
                 print(f"[STORE ERROR] Error al enviar correo de pedido realizado: {e}")
 
-        return jsonify({'ok': True, 'msg': 'Pedido registrado correctamente'})
+        return jsonify({
+            'ok': True,
+            'order_id': order_id,
+            'total': total,
+            'whatsapp_url': whatsapp_url,
+            'msg': 'Solicitud registrada como pendiente de pago'
+        })
     except Exception as e:
         db.rollback()
         return jsonify({'ok': False, 'error': str(e)}), 500
@@ -900,17 +927,35 @@ def descargar_boleta_pedido(order_id):
         except Exception:
             items = []
 
+    is_shopify = (
+        order.get('payment_method') == 'shopify'
+        or str(order.get('link_token') or '').startswith('SHOPIFY-')
+    )
+    shopify_num = order.get('shopify_order_number') or ''
+    if is_shopify:
+        metodo_pago = f"Shopify Online ({shopify_num})" if shopify_num else 'Shopify Online'
+    else:
+        metodo_pago = 'WhatsApp / Transferencia'
+
+    payment_status = order.get('payment_status')
+    if not payment_status:
+        payment_status = 'pagado' if order.get('status') in ('pagado', 'procesando', 'completado') else 'pendiente'
+
     order_data = {
         'id': order['id'],
         'nombre': order.get('nombre') or 'Cliente Siyash',
         'telefono': order.get('telefono') or '',
-        'email': session.get('customer_email') or 'contacto@siyash.cl',
+        'email': order.get('email') or session.get('customer_email') or 'contacto@siyash.cl',
         'total': order.get('total') or 0,
         'descuento': order.get('descuento') or 0,
         'cupon_codigo': order.get('cupon_codigo') or '',
         'puntos_ganados': order.get('puntos_ganados') or 0,
         'fecha': order['created_at'].strftime("%d/%m/%Y %H:%M") if order.get('created_at') else None,
-        'metodo_pago': 'Shopify Payments / Webpay' if 'SHOPIFY' in str(order.get('link_token', '')) else 'Webpay / Transferencia',
+        'status': order.get('status') or 'nuevo',
+        'payment_status': payment_status,
+        'payment_method': order.get('payment_method') or ('shopify' if is_shopify else 'whatsapp'),
+        'shopify_order_number': shopify_num,
+        'metodo_pago': metodo_pago,
         'items': items
     }
 
@@ -927,104 +972,86 @@ def descargar_boleta_pedido(order_id):
 
 @store_bp.route('/api/webhooks/shopify/order-paid', methods=['POST'])
 @csrf.exempt
+@limiter.exempt
 def shopify_webhook_order_paid():
     """
-    Webhook que recibe notificación de Shopify cuando una orden es pagada en https://admin.shopify.com/store/dcw11w-0p.
-    1. Registra o actualiza la orden a 'pagado'.
-    2. Acredita puntos al cliente si está registrado.
-    3. Genera la Boleta Electrónica PDF y dispara send_order_confirmation_email con el PDF adjunto.
+    Webhook que recibe notificación de Shopify cuando una orden es pagada.
+    1. Verifica HMAC contra SHOPIFY_WEBHOOK_SECRET, SHOPIFY_CLIENT_SECRET y settings.shopify_client_secret.
+    2. Ingesta la orden de forma idempotente (con deduplicación, dirección, stock, puntos y código de barras).
+    3. Envía correo de confirmación con Boleta PDF adjunta si es una orden nueva con email.
     """
-    import hmac, hashlib, base64
+    import hmac
+    import hashlib
+    import base64
+    import logging
+
+    logger = logging.getLogger('siyash.shopify.webhook')
     data_raw = request.get_data()
 
-    shopify_secret = os.environ.get('SHOPIFY_CLIENT_SECRET', '')
-    hmac_header = request.headers.get('X-Shopify-Hmac-Sha256')
-    if shopify_secret and hmac_header:
-        digest = hmac.new(shopify_secret.encode('utf-8'), data_raw, hashlib.sha256).digest()
-        computed_hmac = base64.b64encode(digest).decode('utf-8')
-        if not hmac.compare_digest(computed_hmac, hmac_header):
-            return jsonify({'ok': False, 'error': 'HMAC inválido'}), 401
+    db = get_db()
+    cur = db.cursor(dictionary=True)
+
+    secrets_to_check = []
+    for env_key in ('SHOPIFY_WEBHOOK_SECRET', 'SHOPIFY_CLIENT_SECRET'):
+        val = (os.environ.get(env_key) or '').strip()
+        if val and val not in secrets_to_check:
+            secrets_to_check.append(val)
+
+    try:
+        cur.execute(
+            "SELECT setting_value FROM settings WHERE setting_key IN ('shopify_webhook_secret', 'shopify_client_secret')"
+        )
+        for row in (cur.fetchall() or []):
+            val = (row.get('setting_value') or '').strip()
+            if val and val not in secrets_to_check:
+                secrets_to_check.append(val)
+    except Exception as e:
+        logger.warning(f"[SHOPIFY WEBHOOK] No se pudieron leer secretos desde settings: {e}")
+
+    hmac_header = (request.headers.get('X-Shopify-Hmac-Sha256') or '').strip()
+    if not secrets_to_check:
+        logger.error("[SHOPIFY WEBHOOK] Rechazado (fail-closed): no hay secreto configurado (SHOPIFY_WEBHOOK_SECRET / SHOPIFY_CLIENT_SECRET)")
+        return jsonify({'ok': False, 'error': 'Webhook secret no configurado'}), 401
+
+    if not hmac_header:
+        logger.warning("[SHOPIFY WEBHOOK] Rechazado: falta cabecera X-Shopify-Hmac-Sha256")
+        return jsonify({'ok': False, 'error': 'HMAC faltante'}), 401
+
+    hmac_header_bytes = hmac_header.encode('utf-8')
+    valid_hmac = False
+    for secret in secrets_to_check:
+        digest = hmac.new(secret.encode('utf-8'), data_raw, hashlib.sha256).digest()
+        computed_hmac_bytes = base64.b64encode(digest)
+        if hmac.compare_digest(computed_hmac_bytes, hmac_header_bytes):
+            valid_hmac = True
+            break
+    if not valid_hmac:
+        logger.warning("[SHOPIFY WEBHOOK] Rechazado: firma HMAC inválida")
+        return jsonify({'ok': False, 'error': 'HMAC inválido'}), 401
 
     try:
         payload = json.loads(data_raw.decode('utf-8'))
     except Exception:
         return jsonify({'ok': False, 'error': 'JSON inválido'}), 400
 
-    shopify_order_id = payload.get('id')
-    total_price = float(payload.get('total_price') or 0)
-    customer = payload.get('customer') or {}
-    email = customer.get('email') or payload.get('email')
-    first_name = customer.get('first_name') or ''
-    last_name = customer.get('last_name') or ''
-    nombre = f"{first_name} {last_name}".strip() or 'Cliente Shopify'
-    telefono = customer.get('phone') or payload.get('phone') or ''
-
-    line_items = payload.get('line_items') or []
-    items = []
-    for it in line_items:
-        items.append({
-            'sku': it.get('sku') or f"SHPF-{it.get('variant_id', '0')}",
-            'nombre': it.get('name') or it.get('title'),
-            'qty': int(it.get('quantity') or 1),
-            'precio': int(float(it.get('price') or 0))
-        })
-
-    db = get_db()
-    cur = db.cursor(dictionary=True)
-
-    customer_id = None
-    if email:
-        cur.execute("SELECT id, puntos FROM customers WHERE email = %s", [email])
-        c_row = cur.fetchone()
-        if c_row:
-            customer_id = c_row['id']
-
-    puntos_ganados = int(total_price // 100) if customer_id else 0
-    items_json = json.dumps(items, ensure_ascii=False)
-
-    # Insertar la orden con status 'pagado'
-    cur.execute('''INSERT INTO orders (link_token, customer_id, nombre, telefono, items_json, total, puntos_ganados, status)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, 'pagado')''',
-                [f"SHOPIFY-{shopify_order_id}", customer_id, nombre, telefono, items_json, int(total_price), puntos_ganados])
-
-    for it in items:
-        it_sku = it.get('sku')
-        it_qty = int(it.get('qty') or 1)
-        if it_sku and not str(it_sku).startswith('REW-'):
-            try:
-                cur.execute('''UPDATE products
-                               SET sales_count = COALESCE(sales_count, 0) + %s,
-                                   popularity_score = COALESCE(popularity_score, 0) + (%s * 20)
-                               WHERE sku = %s''', [it_qty, it_qty, it_sku])
-            except Exception:
-                pass
-
-    db.commit()
-    local_order_id = cur.lastrowid
-
-    if customer_id and puntos_ganados > 0:
-        cur.execute("UPDATE customers SET puntos = puntos + %s WHERE id = %s", [puntos_ganados, customer_id])
-        cur.execute('''INSERT INTO customer_points_history (customer_id, puntos, motivo, order_id)
-                       VALUES (%s, %s, %s, %s)''',
-                    [customer_id, puntos_ganados, 'Compra Shopify confirmada', local_order_id])
+    from ..shopify_api import ingest_shopify_order
+    local_order_id, created, email_ctx = ingest_shopify_order(cur, payload, send_email=True)
+    if hasattr(db, 'commit'):
         db.commit()
 
-    if email:
-        try:
-            from ..mailer import send_order_confirmation_email
-            order_data = {
-                'id': local_order_id,
-                'nombre': nombre,
-                'telefono': telefono,
-                'email': email,
-                'items': items,
-                'total': int(total_price),
-                'puntos_ganados': puntos_ganados,
-                'metodo_pago': 'Shopify Payments'
-            }
-            send_order_confirmation_email(email, order_data, attach_boleta=True)
-        except Exception as e:
-            print(f"[SHOPIFY WEBHOOK ERROR] Error al enviar confirmación con boleta: {e}")
+    if created and email_ctx and email_ctx.get('email'):
+        app_obj = current_app._get_current_object()
 
-    return jsonify({'ok': True, 'local_order_id': local_order_id})
+        def _send_confirmation_async(flask_app, ctx):
+            try:
+                with flask_app.app_context():
+                    from ..mailer import send_order_confirmation_email
+                    send_order_confirmation_email(ctx['email'], ctx, attach_boleta=True)
+            except Exception as e:
+                logger.warning(f"[SHOPIFY WEBHOOK ERROR] Error al enviar confirmación con boleta: {e}")
+
+        t = threading.Thread(target=_send_confirmation_async, args=(app_obj, email_ctx), daemon=True)
+        t.start()
+
+    return jsonify({'ok': True, 'local_order_id': local_order_id, 'created': bool(created)})
 

@@ -6,12 +6,32 @@
     <h1 class="text-xl sm:text-2xl font-bold text-slate-900">Control de Despachos y Logística</h1>
     <p class="text-sm text-slate-500 mt-1">Gestión operativa de bodega: recepción, armado, validación fotográfica de paquetes, códigos de barras y couriers.</p>
   </div>
-  <div class="flex items-center gap-2">
+  <div class="flex flex-wrap items-center gap-2">
+    <form method="POST" action="/admin/sync-shopify-orders" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+      <input type="hidden" name="next" value="/admin/envios"/>
+      <button type="submit" class="px-3 py-2 text-xs sm:text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg shadow-sm inline-flex items-center gap-1.5 transition-colors">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+        Sincronizar Pagados de Shopify
+      </button>
+    </form>
     <a href="/pedidos" class="px-3 py-2 text-xs sm:text-sm font-medium border border-slate-200 hover:bg-slate-50 rounded-lg text-slate-700 transition-colors">
       Ver Todos los Pedidos
     </a>
   </div>
 </div>
+
+{% if pending_unpaid_count and pending_unpaid_count > 0 %}
+<div class="mb-5 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-900">
+  <div class="flex items-center gap-2">
+    <span class="inline-block w-2 h-2 rounded-full bg-amber-500 shrink-0"></span>
+    <span>Hay <b>{{ pending_unpaid_count }}</b> solicitud(es) por WhatsApp pendientes de pago (no aparecen en Despachos hasta confirmar el pago).</span>
+  </div>
+  <a href="/pedidos?status=nuevo" class="font-semibold text-amber-800 hover:text-amber-950 underline underline-offset-2 shrink-0">
+    Revisar en Pedidos &rarr;
+  </a>
+</div>
+{% endif %}
 
 <!-- Lector / Escáner de Códigos de Barras en Vivo -->
 <div class="bg-slate-900 text-white rounded-2xl shadow-lg p-4 sm:p-5 mb-6 border border-slate-800">
@@ -86,6 +106,17 @@
               <span class="font-mono text-xs font-semibold px-2 py-0.5 bg-slate-100 text-slate-700 rounded border border-slate-200">
                 {{ o.barcode_val }}
               </span>
+              <!-- Badge Pago Confirmado + Canal -->
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 uppercase tracking-wider">PAGADO</span>
+              {% if o.is_shopify or o.payment_method == 'shopify' or (o.link_token and o.link_token.startswith('SHOPIFY-')) %}
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                  {{ o.channel_label or ('Shopify ' ~ (o.shopify_order_number or ''))|trim }}
+                </span>
+              {% else %}
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-teal-50 text-teal-700 border border-teal-200">
+                  WhatsApp
+                </span>
+              {% endif %}
               <!-- Badge de Etapa -->
               {% if o.dispatch_stage == 'recibido' %}
                 <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">1. Recibido</span>
@@ -128,7 +159,15 @@
           </button>
 
           <!-- Botón Gestionar Despacho / Courier -->
-          <button onclick="abrirModalEtapa({{ o.id }}, '{{ o.dispatch_stage }}', '{{ o.shipping_courier or '' }}', '{{ o.shipping_tracking or '' }}', '{{ o.shipping_address|escape or '' }}', '{{ o.shipping_commune|escape or '' }}')" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg shadow-sm flex items-center gap-1.5 transition-colors">
+          <button type="button"
+            data-order-id="{{ o.id }}"
+            data-stage="{{ o.dispatch_stage or 'recibido' }}"
+            data-courier="{{ o.shipping_courier or '' }}"
+            data-tracking="{{ o.shipping_tracking or '' }}"
+            data-address="{{ o.shipping_address or '' }}"
+            data-commune="{{ o.shipping_commune or '' }}"
+            onclick="abrirModalEtapaFromBtn(this)"
+            class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg shadow-sm flex items-center gap-1.5 transition-colors">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
             Avanzar Etapa / Courier
           </button>
@@ -350,6 +389,17 @@ function previewFoto(e) {
     }
     reader.readAsDataURL(file);
   }
+}
+
+function abrirModalEtapaFromBtn(btn) {
+  abrirModalEtapa(
+    btn.dataset.orderId,
+    btn.dataset.stage,
+    btn.dataset.courier,
+    btn.dataset.tracking,
+    btn.dataset.address,
+    btn.dataset.commune
+  );
 }
 
 function abrirModalEtapa(orderId, stage, courier, tracking, direccion, comuna) {

@@ -38,7 +38,15 @@ def admin_redirect():
                     db = get_db()
                     set_setting(db, 'shopify_access_token', token)
                     set_setting(db, 'shopify_shop', shop)
-                    flash('¡Shopify conectado exitosamente! Token de acceso guardado.', 'success')
+                    try:
+                        from ..shopify_api import register_shopify_order_paid_webhook
+                        wh_res = register_shopify_order_paid_webhook(shop=shop, access_token=token, db=db)
+                        if wh_res.get('ok'):
+                            flash('¡Shopify conectado exitosamente! Token guardado y webhook de pedidos pagados activo.', 'success')
+                        else:
+                            flash(f"¡Shopify conectado exitosamente! Token guardado (aviso webhook: {wh_res.get('error', 'requiere permiso read_orders')}).", 'success')
+                    except Exception:
+                        flash('¡Shopify conectado exitosamente! Token de acceso guardado.', 'success')
         except Exception as e:
             flash(f'Error al conectar con Shopify: {e}', 'error')
 
@@ -534,33 +542,81 @@ def admin_config():
 def pedidos():
     db = get_db()
     cur = db.cursor(dictionary=True)
-    status_filter = request.args.get('status', '').strip()
+    status_filter = request.args.get('status', '').strip().lower()
+    channel_filter = request.args.get('channel', 'all').strip().lower()
+    if channel_filter not in ('all', 'shopify', 'whatsapp'):
+        channel_filter = 'all'
+
     sql = 'SELECT * FROM orders o'
+    conditions = []
     params = []
-    if status_filter:
-        sql += ' WHERE o.status = %s'
+    if status_filter in ('nuevo', 'pagado', 'procesando', 'completado', 'cancelado'):
+        conditions.append('o.status = %s')
         params.append(status_filter)
+    else:
+        status_filter = ''
+
+    if channel_filter == 'shopify':
+        conditions.append("(o.payment_method = 'shopify' OR o.link_token LIKE 'SHOPIFY-%')")
+    elif channel_filter == 'whatsapp':
+        conditions.append("(o.payment_method = 'whatsapp' OR (o.payment_method IS NULL AND o.link_token NOT LIKE 'SHOPIFY-%'))")
+
+    if conditions:
+        sql += ' WHERE ' + ' AND '.join(conditions)
     sql += ' ORDER BY o.created_at DESC LIMIT 200'
     cur.execute(sql, params)
     orders_list = cur.fetchall()
 
-    import json
     for o in orders_list:
         try:
-            o['items'] = json.loads(o['items_json'])
+            o['items'] = json.loads(o['items_json']) if o.get('items_json') else []
         except (json.JSONDecodeError, TypeError):
             o['items'] = []
+        is_shopify = (
+            o.get('payment_method') == 'shopify'
+            or str(o.get('link_token') or '').startswith('SHOPIFY-')
+        )
+        is_paid = (
+            o.get('payment_status') == 'pagado'
+            or o.get('status') in ('pagado', 'procesando', 'completado')
+        )
+        o['is_shopify'] = is_shopify
+        o['is_paid'] = is_paid
+        shopify_num = str(o.get('shopify_order_number') or '').strip()
+        o['channel_label'] = f"Shopify {shopify_num}".strip() if is_shopify else 'WhatsApp'
 
     cur.execute('SELECT status, COUNT(*) as cnt FROM orders GROUP BY status')
-    counts = cur.fetchall()
+    counts = cur.fetchall() or []
+    status_counts = {
+        'all': 0,
+        'nuevo': 0,
+        'pagado': 0,
+        'procesando': 0,
+        'completado': 0,
+        'cancelado': 0,
+    }
+    for row in counts:
+        st = str(row.get('status') or '').strip().lower()
+        cnt = int(row.get('cnt') or 0)
+        status_counts['all'] += cnt
+        if st in status_counts:
+            status_counts[st] = cnt
+
     db.close()
-    return render_template('pedidos.html', orders=orders_list, counts=counts, status_filter=status_filter)
+    return render_template(
+        'pedidos.html',
+        orders=orders_list,
+        counts=counts,
+        status_counts=status_counts,
+        status_filter=status_filter,
+        channel_filter=channel_filter,
+    )
 
 @admin_bp.route('/pedidos/<int:order_id>/status', methods=['POST'])
 @require_login
 def update_pedido_status(order_id):
-    status = request.form.get('status')
-    if status not in ['nuevo', 'procesando', 'completado', 'cancelado']:
+    status = (request.form.get('status') or '').strip().lower()
+    if status not in ['nuevo', 'pagado', 'procesando', 'completado', 'cancelado']:
         flash('Estado inválido', 'error')
         return redirect(url_for('admin.pedidos'))
     
@@ -568,45 +624,176 @@ def update_pedido_status(order_id):
     cur = db.cursor(dictionary=True)
     cur.execute('SELECT * FROM orders WHERE id = %s', [order_id])
     order = cur.fetchone()
+    if not order:
+        db.close()
+        flash(f'Pedido #{order_id} no encontrado', 'error')
+        return redirect(url_for('admin.pedidos'))
 
-    cur.execute('UPDATE orders SET status = %s WHERE id = %s', [status, order_id])
-    db.commit()
+    was_paid = (
+        order.get('payment_status') == 'pagado'
+        or order.get('status') in ('pagado', 'procesando', 'completado')
+    )
+    was_cancelled = (
+        order.get('status') == 'cancelado'
+        or order.get('payment_status') == 'cancelado'
+    )
 
-    # Si se marca como completado, enviar confirmación con boleta PDF adjunta si tiene email
-    if order and status == 'completado':
-        customer_email = None
-        if order.get('customer_id'):
-            cur.execute("SELECT email FROM customers WHERE id = %s", [order['customer_id']])
-            c_row = cur.fetchone()
-            if c_row: customer_email = c_row['email']
+    puntos_acreditados = int(order.get('puntos_ganados') or 0)
 
-        if customer_email:
+    def _redecrement_stock_on_reactivate():
+        """Re-decrements stock symmetrically when reactivating a cancelled order.
+        Returns (True, None) on success or (False, error_message) if stock is insufficient."""
+        if not (was_cancelled and order.get('items_json')):
+            return True, None
+        try:
+            items_re = json.loads(order['items_json'])
+            if not isinstance(items_re, list):
+                return True, None
+            sku_totals = {}
+            for it in items_re:
+                it_sku = str(it.get('sku') or '').strip()
+                it_qty = int(it.get('qty') or 1)
+                if it_sku and not it_sku.startswith('REW-') and it_qty > 0:
+                    sku_totals[it_sku] = sku_totals.get(it_sku, 0) + it_qty
+
+            decremented = []
+            for it_sku, it_qty in sku_totals.items():
+                cur.execute(
+                    '''UPDATE products
+                       SET stock = stock - %s,
+                           sales_count = COALESCE(sales_count, 0) + %s,
+                           popularity_score = COALESCE(popularity_score, 0) + (%s * 20)
+                       WHERE sku = %s AND COALESCE(stock, 0) >= %s''',
+                    [it_qty, it_qty, it_qty, it_sku, it_qty]
+                )
+                if cur.rowcount == 0:
+                    # Revert any prior decrements in this reactivation
+                    for prev_sku, prev_qty in decremented:
+                        cur.execute(
+                            '''UPDATE products
+                               SET stock = COALESCE(stock, 0) + %s,
+                                   sales_count = GREATEST(0, COALESCE(sales_count, 0) - %s),
+                                   popularity_score = GREATEST(0, COALESCE(popularity_score, 0) - (%s * 20))
+                               WHERE sku = %s''',
+                            [prev_qty, prev_qty, prev_qty, prev_sku]
+                        )
+                    return False, f'Stock insuficiente para reactivar el pedido #{order_id} (SKU {it_sku} requiere {it_qty} u.).'
+                decremented.append((it_sku, it_qty))
+            return True, None
+        except Exception as e:
+            print(f"[ADMIN ERROR] Error al descontar stock al reactivar pedido #{order_id}: {e}")
+            return False, f'Error al verificar stock para reactivar el pedido #{order_id}.'
+
+    if status in ('pagado', 'procesando', 'completado'):
+        current_stage = (order.get('dispatch_stage') or '').strip().lower()
+        new_stage = 'recibido' if current_stage in ('', 'pendiente_pago', 'cancelado') else current_stage
+
+        ok_stock, stock_err = _redecrement_stock_on_reactivate()
+        if not ok_stock:
+            db.close()
+            flash(stock_err, 'error')
+            return redirect(url_for('admin.pedidos'))
+
+        if not was_paid and order.get('customer_id') and puntos_acreditados == 0:
+            total_val = int(order.get('total') or 0)
+            pts = int(total_val // 100) if total_val > 0 else 0
+            if pts > 0:
+                puntos_acreditados = pts
+                cur.execute('UPDATE customers SET puntos = puntos + %s WHERE id = %s', [pts, order['customer_id']])
+                cur.execute(
+                    '''INSERT INTO customer_points_history (customer_id, puntos, motivo, order_id)
+                       VALUES (%s, %s, %s, %s)''',
+                    [order['customer_id'], pts, 'Pago confirmado de pedido', order_id]
+                )
+
+        cur.execute(
+            '''UPDATE orders
+               SET status = %s,
+                   payment_status = 'pagado',
+                   dispatch_stage = %s,
+                   puntos_ganados = %s
+               WHERE id = %s''',
+            [status, new_stage, puntos_acreditados, order_id]
+        )
+        db.commit()
+
+        # Enviar correo de confirmación con Boleta PDF solo al transicionar de no-pagado a pagado
+        if not was_paid:
+            customer_email = order.get('email')
+            if not customer_email and order.get('customer_id'):
+                cur.execute("SELECT email FROM customers WHERE id = %s", [order['customer_id']])
+                c_row = cur.fetchone()
+                if c_row:
+                    customer_email = c_row.get('email')
+
+            if customer_email:
+                try:
+                    items = json.loads(order['items_json']) if order.get('items_json') else []
+                    is_shopify = (
+                        order.get('payment_method') == 'shopify'
+                        or str(order.get('link_token') or '').startswith('SHOPIFY-')
+                    )
+                    shopify_num = order.get('shopify_order_number') or ''
+                    from ..mailer import send_order_confirmation_email
+                    order_data = {
+                        'id': order['id'],
+                        'nombre': order.get('nombre'),
+                        'telefono': order.get('telefono'),
+                        'email': customer_email,
+                        'items': items,
+                        'total': order.get('total', 0),
+                        'descuento': order.get('descuento', 0),
+                        'cupon_codigo': order.get('cupon_codigo'),
+                        'puntos_ganados': puntos_acreditados,
+                        'status': status,
+                        'payment_status': 'pagado',
+                        'payment_method': order.get('payment_method') or ('shopify' if is_shopify else 'whatsapp'),
+                        'shopify_order_number': shopify_num,
+                        'metodo_pago': (f"Shopify Online ({shopify_num})" if shopify_num else 'Shopify Online') if is_shopify else 'WhatsApp / Transferencia',
+                        'fecha': order['created_at'].strftime("%d/%m/%Y %H:%M") if order.get('created_at') else None
+                    }
+                    send_order_confirmation_email(customer_email, order_data, attach_boleta=True)
+                except Exception as e:
+                    print(f"[ADMIN ERROR] Error al enviar confirmación con boleta: {e}")
+
+    elif status == 'cancelado':
+        cur.execute(
+            '''UPDATE orders
+               SET status = 'cancelado',
+                   payment_status = 'cancelado',
+                   dispatch_stage = 'cancelado'
+               WHERE id = %s''',
+            [order_id]
+        )
+
+        # Restaurar stock simétricamente al cancelar cualquier pedido activo (no cancelado previamente)
+        if not was_cancelled and order.get('items_json'):
             try:
-                import json
-                items = json.loads(order['items_json']) if order.get('items_json') else []
-                from ..mailer import send_order_confirmation_email
-                order_data = {
-                    'id': order['id'],
-                    'nombre': order.get('nombre'),
-                    'telefono': order.get('telefono'),
-                    'email': customer_email,
-                    'items': items,
-                    'total': order.get('total', 0),
-                    'descuento': order.get('descuento', 0),
-                    'cupon_codigo': order.get('cupon_codigo'),
-                    'puntos_ganados': order.get('puntos_ganados', 0),
-                    'fecha': order['created_at'].strftime("%d/%m/%Y %H:%M") if order.get('created_at') else None
-                }
-                send_order_confirmation_email(customer_email, order_data, attach_boleta=True)
+                items = json.loads(order['items_json'])
+                if isinstance(items, list):
+                    for it in items:
+                        it_sku = str(it.get('sku') or '').strip()
+                        it_qty = int(it.get('qty') or 1)
+                        if it_sku and not it_sku.startswith('REW-') and it_qty > 0:
+                            cur.execute(
+                                '''UPDATE products
+                                   SET stock = COALESCE(stock, 0) + %s,
+                                       sales_count = GREATEST(0, COALESCE(sales_count, 0) - %s),
+                                       popularity_score = GREATEST(0, COALESCE(popularity_score, 0) - (%s * 20))
+                                   WHERE sku = %s''',
+                                [it_qty, it_qty, it_qty, it_sku]
+                            )
             except Exception as e:
-                print(f"[ADMIN ERROR] Error al enviar confirmación con boleta: {e}")
+                print(f"[ADMIN ERROR] Error al restaurar stock del pedido #{order_id}: {e}")
 
-    elif order and status == 'cancelado':
-        customer_email = None
-        if order.get('customer_id'):
+        db.commit()
+
+        customer_email = order.get('email')
+        if not customer_email and order.get('customer_id'):
             cur.execute("SELECT email FROM customers WHERE id = %s", [order['customer_id']])
             c_row = cur.fetchone()
-            if c_row: customer_email = c_row['email']
+            if c_row:
+                customer_email = c_row.get('email')
 
         if customer_email:
             try:
@@ -619,8 +806,28 @@ def update_pedido_status(order_id):
             except Exception as e:
                 print(f"[ADMIN ERROR] Error al enviar correo de cancelación: {e}")
 
+    else:
+        # status == 'nuevo' (vuelve a pendiente de pago)
+        ok_stock, stock_err = _redecrement_stock_on_reactivate()
+        if not ok_stock:
+            db.close()
+            flash(stock_err, 'error')
+            return redirect(url_for('admin.pedidos'))
+        cur.execute(
+            '''UPDATE orders
+               SET status = 'nuevo',
+                   payment_status = 'pendiente',
+                   dispatch_stage = 'pendiente_pago'
+               WHERE id = %s''',
+            [order_id]
+        )
+        db.commit()
+
     db.close()
-    flash(f'Pedido #{order_id} marcado como {status}', 'success')
+    if status == 'pagado' and not was_paid:
+        flash(f'Pago confirmado para el pedido #{order_id}. Ya está disponible en Despachos.', 'success')
+    else:
+        flash(f'Pedido #{order_id} marcado como {status}', 'success')
     return redirect(url_for('admin.pedidos'))
 
 @admin_bp.route('/export/xlsx')
@@ -1774,6 +1981,33 @@ COURIER_TRACKING_URLS = {
 }
 
 
+ALLOWED_SYNC_REDIRECTS = {'/pedidos', '/admin/envios', '/admin/inventario'}
+
+
+@admin_bp.route('/admin/sync-shopify-orders', methods=['POST'])
+@require_login
+def admin_sync_shopify_orders():
+    next_page = (request.form.get('next') or '').strip()
+    target_url = next_page if next_page in ALLOWED_SYNC_REDIRECTS else url_for('admin.admin_envios')
+    try:
+        from ..shopify_api import sync_shopify_paid_orders
+        db = get_db()
+        result = sync_shopify_paid_orders(db=db)
+        if result.get('ok'):
+            imported = result.get('imported', 0)
+            existing = result.get('existing', 0)
+            total = result.get('total', 0)
+            flash(
+                f"Sincronización de Shopify completada: {imported} pedido(s) pagado(s) nuevo(s) importado(s) ({existing} ya existían, {total} revisados).",
+                'success'
+            )
+        else:
+            flash(result.get('error') or 'Error al sincronizar pedidos pagados de Shopify.', 'error')
+    except Exception as e:
+        flash(f'Error inesperado al sincronizar pedidos pagados de Shopify: {e}', 'error')
+    return redirect(target_url)
+
+
 @admin_bp.route('/admin/envios')
 @require_login
 def admin_envios():
@@ -1790,22 +2024,25 @@ def admin_envios():
                COALESCE(c.telefono, o.telefono) AS cliente_telefono
         FROM orders o
         LEFT JOIN customers c ON c.id = o.customer_id
-        WHERE 1=1
+        WHERE (o.payment_status = 'pagado' OR o.status IN ('pagado', 'procesando', 'completado'))
+          AND o.status != 'cancelado'
     '''
     params = []
 
-    if stage_filter in ('recibido', 'armado', 'empaquetado', 'despachado', 'entregado'):
+    if stage_filter == 'recibido':
+        sql += " AND (o.dispatch_stage = 'recibido' OR o.dispatch_stage IS NULL OR o.dispatch_stage = '' OR o.dispatch_stage = 'pendiente_pago')"
+    elif stage_filter in ('armado', 'empaquetado', 'despachado', 'entregado'):
         sql += " AND o.dispatch_stage = %s"
         params.append(stage_filter)
 
     if q:
-        sql += " AND (o.id = %s OR o.nombre LIKE %s OR o.shipping_tracking LIKE %s OR o.barcode_val LIKE %s)"
+        sql += " AND (o.id = %s OR o.nombre LIKE %s OR o.shipping_tracking LIKE %s OR o.barcode_val LIKE %s OR o.shopify_order_number LIKE %s)"
         try:
-            q_id = int(q.replace('SIY-ORD-', '').replace('SIY-', ''))
+            q_id = int(q.replace('SIY-ORD-', '').replace('SIY-', '').replace('#', ''))
         except ValueError:
             q_id = -1
         like_q = f"%{q}%"
-        params.extend([q_id, like_q, like_q, like_q])
+        params.extend([q_id, like_q, like_q, like_q, like_q])
 
     sql += " ORDER BY o.created_at DESC"
 
@@ -1815,8 +2052,16 @@ def admin_envios():
     for o in orders:
         if not o.get('barcode_val'):
             o['barcode_val'] = f"SIY-ORD-{o['id']:06d}"
-        if not o.get('dispatch_stage'):
+        if not o.get('dispatch_stage') or o.get('dispatch_stage') == 'pendiente_pago':
             o['dispatch_stage'] = 'recibido'
+
+        is_shopify = (
+            o.get('payment_method') == 'shopify'
+            or str(o.get('link_token') or '').startswith('SHOPIFY-')
+        )
+        o['is_shopify'] = is_shopify
+        shopify_num = str(o.get('shopify_order_number') or '').strip()
+        o['channel_label'] = f"Shopify {shopify_num}".strip() if is_shopify else 'WhatsApp'
 
         if o.get('items_json'):
             try:
@@ -1838,13 +2083,15 @@ def admin_envios():
 
     cur.execute('''
         SELECT 
-            SUM(CASE WHEN dispatch_stage = 'recibido' OR dispatch_stage IS NULL THEN 1 ELSE 0 END) AS c_recibido,
+            SUM(CASE WHEN dispatch_stage = 'recibido' OR dispatch_stage IS NULL OR dispatch_stage = '' OR dispatch_stage = 'pendiente_pago' THEN 1 ELSE 0 END) AS c_recibido,
             SUM(CASE WHEN dispatch_stage = 'armado' THEN 1 ELSE 0 END) AS c_armado,
             SUM(CASE WHEN dispatch_stage = 'empaquetado' THEN 1 ELSE 0 END) AS c_empaquetado,
             SUM(CASE WHEN dispatch_stage = 'despachado' THEN 1 ELSE 0 END) AS c_despachado,
             SUM(CASE WHEN dispatch_stage = 'entregado' THEN 1 ELSE 0 END) AS c_entregado,
             COUNT(*) AS c_total
         FROM orders
+        WHERE (payment_status = 'pagado' OR status IN ('pagado', 'procesando', 'completado'))
+          AND status != 'cancelado'
     ''')
     counts_row = cur.fetchone() or {}
 
@@ -1857,12 +2104,21 @@ def admin_envios():
         'entregado': int(counts_row.get('c_entregado') or 0),
     }
 
+    cur.execute('''
+        SELECT COUNT(*) AS cnt
+        FROM orders
+        WHERE payment_status = 'pendiente' AND status = 'nuevo'
+    ''')
+    pending_row = cur.fetchone() or {}
+    pending_unpaid_count = int(pending_row.get('cnt') or 0)
+
     return render_template(
         'admin_envios.html',
         orders=orders,
         stage_counts=stage_counts,
         stage_filter=stage_filter,
-        q=q
+        q=q,
+        pending_unpaid_count=pending_unpaid_count
     )
 
 
@@ -1884,6 +2140,14 @@ def admin_envio_cambiar_etapa(order_id):
 
     if not order:
         flash('Pedido no encontrado.', 'error')
+        return redirect(url_for('admin.admin_envios'))
+
+    is_paid = (
+        order.get('payment_status') == 'pagado'
+        or order.get('status') in ('pagado', 'procesando', 'completado')
+    )
+    if not is_paid or order.get('status') == 'cancelado':
+        flash(f'No se puede avanzar despacho del pedido #{order_id}: el pago no está confirmado o el pedido fue cancelado.', 'error')
         return redirect(url_for('admin.admin_envios'))
 
     nueva_etapa = (request.form.get('nueva_etapa') or '').strip().lower()
