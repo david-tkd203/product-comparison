@@ -6,8 +6,10 @@ from flask import Blueprint, render_template, request, redirect, url_for, sessio
 from werkzeug.security import generate_password_hash, check_password_hash
 
 from ..db import get_db
+from ..audit import log_event, is_login_throttled, get_client_ip
 
 customer_bp = Blueprint('customer', __name__)
+_DUMMY_PWHASH = generate_password_hash('siyash-timing-dummy-value')
 
 
 def customer_login_required(f):
@@ -89,6 +91,17 @@ def registro():
     session['customer_nombre'] = nombre
     session['customer_email'] = email
 
+    log_event(
+        category='cliente',
+        action='cliente.register',
+        details=f'Registro de nuevo cliente ({nombre})',
+        severity='success',
+        actor_type='cliente',
+        actor_id=customer_id,
+        actor_name=email,
+        target=f'customer:{customer_id}',
+    )
+
     try:
         from ..mailer import send_welcome_email
         send_welcome_email(email, nombre)
@@ -123,6 +136,21 @@ def login():
     email = (request.form.get('email') or '').strip().lower()
     password = (request.form.get('password') or '').strip()
 
+    ip = get_client_ip()
+    blocked, attempts = is_login_throttled(ip, scope='cliente', max_attempts=8, window_minutes=15)
+    if blocked:
+        log_event(
+            category='mitigacion',
+            action='mitigation.cliente_login_locked',
+            details=f'Bloqueo temporal tras {attempts} intentos fallidos en 15 minutos',
+            severity='danger',
+            actor_type='anon',
+            actor_name=email or None,
+            target=f'customer:{email}' if email else None,
+        )
+        flash('Demasiados intentos fallidos. Espera 15 minutos antes de volver a intentar.', 'error')
+        return render_template('tienda/cliente_login.html', email=email, next_url=next_url), 429
+
     if not email or not password:
         flash('Por favor ingresa tu correo y contraseña.', 'error')
         return render_template('tienda/cliente_login.html', email=email, next_url=next_url), 400
@@ -136,13 +164,52 @@ def login():
     )
     customer = cur.fetchone()
 
-    if not customer or not customer.get('is_active') or not check_password_hash(customer['password_hash'], password):
-        flash('Credenciales incorrectas o cuenta inactiva. Verifica tus datos.', 'error')
+    pw_hash = (customer.get('password_hash') if customer else None) or _DUMMY_PWHASH
+    pw_valid = check_password_hash(pw_hash, password)
+
+    if not customer or not pw_valid:
+        log_event(
+            category='mitigacion',
+            action='mitigation.cliente_login_failed',
+            details='Credenciales incorrectas',
+            severity='warning',
+            actor_type='anon',
+            actor_name=email or None,
+            target=f'customer:{email}' if email else None,
+        )
+        flash('Credenciales incorrectas. Verifica tus datos.', 'error')
         return render_template('tienda/cliente_login.html', email=email, next_url=next_url), 401
 
+    if not customer.get('is_active'):
+        log_event(
+            category='mitigacion',
+            action='mitigation.cliente_suspended_login',
+            details='Intento de acceso con cuenta de cliente suspendida',
+            severity='warning',
+            actor_type='cliente',
+            actor_id=customer['id'],
+            actor_name=customer['email'],
+            target=f"customer:{customer['id']}",
+        )
+        flash('Tu cuenta de cliente se encuentra suspendida. Contacta a soporte.', 'error')
+        return render_template('tienda/cliente_login.html', email=email, next_url=next_url), 403
+
+    for k in ('customer_id', 'customer_nombre', 'customer_email'):
+        session.pop(k, None)
     session['customer_id'] = customer['id']
     session['customer_nombre'] = customer['nombre']
     session['customer_email'] = customer['email']
+
+    log_event(
+        category='cliente',
+        action='cliente.login_success',
+        details='Inicio de sesión de cliente',
+        severity='success',
+        actor_type='cliente',
+        actor_id=customer['id'],
+        actor_name=customer['email'],
+        target=f"customer:{customer['id']}",
+    )
 
     flash(f"¡Nos alegra verte de nuevo, {customer['nombre'].split()[0]}!", 'success')
     return redirect(_safe_next_url(next_url))
@@ -150,6 +217,17 @@ def login():
 
 @customer_bp.route('/cliente/logout')
 def logout():
+    if session.get('customer_id'):
+        log_event(
+            category='cliente',
+            action='cliente.logout',
+            details='Cierre de sesión de cliente',
+            severity='info',
+            actor_type='cliente',
+            actor_id=session.get('customer_id'),
+            actor_name=session.get('customer_email') or session.get('customer_nombre'),
+            target=f"customer:{session.get('customer_id')}",
+        )
     session.pop('customer_id', None)
     session.pop('customer_nombre', None)
     session.pop('customer_email', None)
@@ -304,6 +382,17 @@ def canjear_premio(reward_id):
 
     if hasattr(db, 'commit'):
         db.commit()
+
+    log_event(
+        category='cliente',
+        action='cliente.reward_redeemed',
+        details=f"Premio '{reward['nombre']}' canjeado por {puntos_req} pts (código {codigo_canje})",
+        severity='success',
+        actor_type='cliente',
+        actor_id=customer_id,
+        actor_name=session.get('customer_email') or session.get('customer_nombre'),
+        target=f'reward:{reward_id}',
+    )
 
     try:
         from ..mailer import send_reward_redemption_email

@@ -146,26 +146,38 @@
         </div>
 
         <!-- 4. Operaciones & Clientes (Dropdown) -->
-        {% set ops_active = request.path.startswith('/admin/envios') or request.path.startswith('/admin/usuarios') or request.path.startswith('/admin/cupones') %}
+        {% set ops_active = request.path.startswith('/admin/envios') or request.path.startswith('/admin/usuarios') or request.path.startswith('/admin/cupones') or request.path.startswith('/admin/administradores') or request.path.startswith('/admin/logs') %}
         <div class="relative nav-dropdown">
           <button type="button" onclick="toggleDropdown(this)" class="inline-flex items-center gap-1 px-2.5 lg:px-3 py-1.5 text-xs lg:text-sm font-medium rounded-lg transition-colors whitespace-nowrap {{ 'bg-slate-900 text-white font-semibold shadow-sm' if ops_active else 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' }}">
             <span>Operaciones</span>
             <svg class="w-3.5 h-3.5 opacity-70 dropdown-arrow transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
           </button>
-          <div class="dropdown-menu hidden absolute left-0 top-full pt-1.5 z-50 min-w-[210px]">
-            <div class="bg-white border border-slate-200 rounded-xl shadow-xl py-1 ring-1 ring-black/5">
-              <a href="/admin/envios" class="flex items-center justify-between px-3.5 py-2 text-xs font-medium transition-colors {{ 'bg-slate-50 text-slate-900 font-semibold' if request.path == '/admin/envios' else 'text-slate-600 hover:text-slate-900 hover:bg-slate-50' }}">
-                <span>Envíos y Despachos</span>
-                {% if request.path == '/admin/envios' %}<span class="w-1.5 h-1.5 rounded-full bg-slate-900"></span>{% endif %}
-              </a>
-              <a href="/admin/usuarios" class="flex items-center justify-between px-3.5 py-2 text-xs font-medium transition-colors {{ 'bg-slate-50 text-slate-900 font-semibold' if request.path == '/admin/usuarios' else 'text-slate-600 hover:text-slate-900 hover:bg-slate-50' }}">
-                <span>Usuarios y Clientes</span>
-                {% if request.path == '/admin/usuarios' %}<span class="w-1.5 h-1.5 rounded-full bg-slate-900"></span>{% endif %}
-              </a>
-              <a href="/admin/cupones" class="flex items-center justify-between px-3.5 py-2 text-xs font-medium transition-colors {{ 'bg-slate-50 text-slate-900 font-semibold' if request.path == '/admin/cupones' else 'text-slate-600 hover:text-slate-900 hover:bg-slate-50' }}">
-                <span>Cupones y Descuentos</span>
-                {% if request.path == '/admin/cupones' %}<span class="w-1.5 h-1.5 rounded-full bg-slate-900"></span>{% endif %}
-              </a>
+          <div class="dropdown-menu hidden absolute left-0 top-full pt-1.5 z-50 min-w-[220px]">
+            <div class="bg-white border border-slate-200 rounded-xl shadow-xl py-1 ring-1 ring-black/5 divide-y divide-slate-100">
+              <div class="py-1">
+                <a href="/admin/envios" class="flex items-center justify-between px-3.5 py-2 text-xs font-medium transition-colors {{ 'bg-slate-50 text-slate-900 font-semibold' if request.path == '/admin/envios' else 'text-slate-600 hover:text-slate-900 hover:bg-slate-50' }}">
+                  <span>Envíos y Despachos</span>
+                  {% if request.path == '/admin/envios' %}<span class="w-1.5 h-1.5 rounded-full bg-slate-900"></span>{% endif %}
+                </a>
+                <a href="/admin/usuarios" class="flex items-center justify-between px-3.5 py-2 text-xs font-medium transition-colors {{ 'bg-slate-50 text-slate-900 font-semibold' if request.path == '/admin/usuarios' else 'text-slate-600 hover:text-slate-900 hover:bg-slate-50' }}">
+                  <span>Usuarios y Clientes</span>
+                  {% if request.path == '/admin/usuarios' %}<span class="w-1.5 h-1.5 rounded-full bg-slate-900"></span>{% endif %}
+                </a>
+                <a href="/admin/cupones" class="flex items-center justify-between px-3.5 py-2 text-xs font-medium transition-colors {{ 'bg-slate-50 text-slate-900 font-semibold' if request.path == '/admin/cupones' else 'text-slate-600 hover:text-slate-900 hover:bg-slate-50' }}">
+                  <span>Cupones y Descuentos</span>
+                  {% if request.path == '/admin/cupones' %}<span class="w-1.5 h-1.5 rounded-full bg-slate-900"></span>{% endif %}
+                </a>
+              </div>
+              <div class="py-1">
+                <a href="/admin/administradores" class="flex items-center justify-between px-3.5 py-2 text-xs font-medium transition-colors {{ 'bg-slate-50 text-slate-900 font-semibold' if request.path.startswith('/admin/administradores') else 'text-slate-600 hover:text-slate-900 hover:bg-slate-50' }}">
+                  <span>Usuarios Admin</span>
+                  {% if request.path.startswith('/admin/administradores') %}<span class="w-1.5 h-1.5 rounded-full bg-slate-900"></span>{% endif %}
+                </a>
+                <a href="/admin/logs" class="flex items-center justify-between px-3.5 py-2 text-xs font-medium transition-colors {{ 'bg-slate-50 text-slate-900 font-semibold' if request.path.startswith('/admin/logs') else 'text-slate-600 hover:text-slate-900 hover:bg-slate-50' }}">
+                  <span>Logs &amp; Mitigación</span>
+                  {% if request.path.startswith('/admin/logs') %}<span class="w-1.5 h-1.5 rounded-full bg-slate-900"></span>{% endif %}
+                </a>
+              </div>
             </div>
           </div>
         </div>
@@ -302,6 +314,19 @@
           </a>
           <a href="/admin/navidad" class="flex items-center justify-between px-3 py-2 text-sm font-medium rounded-lg {{ 'bg-slate-900 text-white font-semibold' if request.path.startswith('/admin/navidad') else 'text-slate-700 hover:bg-slate-100' }}">
             <span>Navidad / Ofertas</span>
+          </a>
+        </div>
+      </div>
+
+      <!-- Seguridad & Sistema -->
+      <div>
+        <p class="px-3 text-[10px] uppercase font-bold tracking-wider text-slate-400 mb-1">Seguridad &amp; Sistema</p>
+        <div class="space-y-0.5">
+          <a href="/admin/administradores" class="flex items-center justify-between px-3 py-2 text-sm font-medium rounded-lg {{ 'bg-slate-900 text-white font-semibold' if request.path.startswith('/admin/administradores') else 'text-slate-700 hover:bg-slate-100' }}">
+            <span>Usuarios Admin</span>
+          </a>
+          <a href="/admin/logs" class="flex items-center justify-between px-3 py-2 text-sm font-medium rounded-lg {{ 'bg-slate-900 text-white font-semibold' if request.path.startswith('/admin/logs') else 'text-slate-700 hover:bg-slate-100' }}">
+            <span>Logs &amp; Mitigación</span>
           </a>
         </div>
       </div>

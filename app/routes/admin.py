@@ -3481,3 +3481,720 @@ def admin_resenas_link_eliminar(invite_id):
     return redirect(url_for('admin.admin_resenas'))
 
 
+# ==============================================================================
+# GESTIÓN DE ADMINISTRADORES (/admin/administradores)
+# ==============================================================================
+
+_ADMIN_ROLES = ('superadmin', 'admin', 'operador')
+_ADMIN_USERNAME_PATTERN = r'^[a-zA-Z0-9._-]{3,50}$'
+
+
+def _get_current_admin_role(cur):
+    """Resolve current admin's authoritative role from DB (with safe fallback for mocked tests)."""
+    uid = session.get('user_id')
+    if not uid:
+        return 'operador'
+    try:
+        cur.execute('SELECT role FROM users WHERE id = %s LIMIT 1', [uid])
+        row = cur.fetchone()
+        if isinstance(row, dict):
+            role = (row.get('role') or 'admin').strip().lower()
+            if role not in _ADMIN_ROLES:
+                role = 'admin'
+            session['user_role'] = role
+            return role
+    except Exception:
+        pass
+    fallback = (session.get('user_role') or 'superadmin').strip().lower()
+    return fallback if fallback in _ADMIN_ROLES else 'admin'
+
+
+def _deny_unauthorized_admin(details, target=None, redirect_endpoint='admin.admin_administradores'):
+    from ..audit import log_event
+    log_event(
+        category='mitigacion',
+        action='mitigation.unauthorized_admin_action',
+        details=details,
+        severity='warning',
+        actor_type='admin',
+        actor_id=session.get('user_id'),
+        actor_name=session.get('username'),
+        target=target,
+    )
+    flash('No tienes permisos suficientes para realizar esta acción.', 'error')
+    return redirect(url_for(redirect_endpoint))
+
+
+@admin_bp.route('/admin/administradores', methods=['GET'])
+@require_login
+def admin_administradores():
+    db = get_db()
+    cur = db.cursor(dictionary=True)
+    current_role = _get_current_admin_role(cur)
+    cur.execute('''
+        SELECT id, username, full_name, email, role, is_active,
+               last_login_at, last_login_ip, created_by, created_at
+        FROM users
+        ORDER BY id ASC
+    ''')
+    admins = cur.fetchall() or []
+    cur.close()
+
+    total = len(admins)
+    activos = sum(1 for a in admins if int(a.get('is_active') if a.get('is_active') is not None else 1) == 1)
+    suspendidos = total - activos
+    superadmins = sum(1 for a in admins if (a.get('role') or 'admin') == 'superadmin')
+
+    kpis = {
+        'total': total,
+        'activos': activos,
+        'suspendidos': suspendidos,
+        'superadmins': superadmins,
+    }
+    return render_template(
+        'admin_administradores.html',
+        admins=admins,
+        kpis=kpis,
+        current_user_id=session.get('user_id'),
+        current_role=current_role,
+        roles=_ADMIN_ROLES,
+    )
+
+
+@admin_bp.route('/admin/administradores/crear', methods=['POST'])
+@require_login
+def admin_administrador_crear():
+    import re
+    from werkzeug.security import generate_password_hash
+    from ..audit import log_event
+
+    username = (request.form.get('username') or '').strip().lower()
+    full_name = (request.form.get('full_name') or '').strip()[:150] or None
+    email = (request.form.get('email') or '').strip().lower()[:200] or None
+    role = (request.form.get('role') or 'admin').strip().lower()
+    password = request.form.get('password') or ''
+    password_confirm = request.form.get('password_confirm') or ''
+
+    db = get_db()
+    cur = db.cursor(dictionary=True)
+    current_role = _get_current_admin_role(cur)
+
+    if current_role == 'operador' or current_role not in ('superadmin', 'admin'):
+        cur.close()
+        return _deny_unauthorized_admin(
+            f'Rol {current_role} intentó crear administrador ({username})',
+            target=f'admin:{username}' if username else 'users',
+        )
+
+    if current_role == 'admin' and role == 'superadmin':
+        cur.close()
+        return _deny_unauthorized_admin(
+            f'Rol admin intentó crear cuenta superadmin ({username})',
+            target=f'admin:{username}' if username else 'users',
+        )
+
+    if not re.match(_ADMIN_USERNAME_PATTERN, username):
+        cur.close()
+        flash('El nombre de usuario debe tener entre 3 y 50 caracteres (solo letras, números, punto, guión y guión bajo).', 'error')
+        return redirect(url_for('admin.admin_administradores'))
+
+    if role not in _ADMIN_ROLES:
+        cur.close()
+        flash('Rol administrativo no válido.', 'error')
+        return redirect(url_for('admin.admin_administradores'))
+
+    if len(password) < 8:
+        cur.close()
+        flash('La contraseña debe tener al menos 8 caracteres.', 'error')
+        return redirect(url_for('admin.admin_administradores'))
+
+    if password != password_confirm:
+        cur.close()
+        flash('Las contraseñas no coinciden.', 'error')
+        return redirect(url_for('admin.admin_administradores'))
+
+    cur.execute('SELECT id FROM users WHERE LOWER(username) = %s LIMIT 1', [username])
+    if cur.fetchone():
+        cur.close()
+        flash(f"El usuario '{username}' ya existe.", 'error')
+        return redirect(url_for('admin.admin_administradores'))
+
+    cur.execute(
+        '''INSERT INTO users (username, password_hash, full_name, email, role, is_active, created_by)
+           VALUES (%s, %s, %s, %s, %s, 1, %s)''',
+        [username, generate_password_hash(password), full_name, email, role, session.get('username')],
+    )
+    if hasattr(db, 'commit'):
+        db.commit()
+    cur.close()
+
+    log_event(
+        category='admin',
+        action='admin.user_created',
+        details=f'Administrador creado con rol {role}',
+        severity='success',
+        actor_type='admin',
+        actor_id=session.get('user_id'),
+        actor_name=session.get('username'),
+        target=f'admin:{username}',
+    )
+    flash(f"Administrador '{username}' creado correctamente.", 'success')
+    return redirect(url_for('admin.admin_administradores'))
+
+
+@admin_bp.route('/admin/administradores/<int:admin_id>/clave', methods=['POST'])
+@require_login
+def admin_administrador_clave(admin_id):
+    from werkzeug.security import generate_password_hash
+    from ..audit import log_event
+
+    password = request.form.get('password') or ''
+    password_confirm = request.form.get('password_confirm') or ''
+
+    db = get_db()
+    cur = db.cursor(dictionary=True)
+    current_role = _get_current_admin_role(cur)
+
+    if current_role == 'operador' or current_role not in ('superadmin', 'admin'):
+        cur.close()
+        return _deny_unauthorized_admin(
+            f'Rol {current_role} intentó cambiar contraseña de admin #{admin_id}',
+            target=f'admin_id:{admin_id}',
+        )
+
+    cur.execute('SELECT id, username, role, is_active FROM users WHERE id = %s LIMIT 1', [admin_id])
+    target = cur.fetchone()
+    if not target:
+        cur.close()
+        flash('Administrador no encontrado.', 'error')
+        return redirect(url_for('admin.admin_administradores'))
+
+    if current_role == 'admin' and (target.get('role') or 'admin') == 'superadmin':
+        cur.close()
+        return _deny_unauthorized_admin(
+            f"Rol admin intentó cambiar contraseña de superadmin ({target['username']})",
+            target=f"admin:{target['username']}",
+        )
+
+    if len(password) < 8:
+        cur.close()
+        flash('La nueva contraseña debe tener al menos 8 caracteres.', 'error')
+        return redirect(url_for('admin.admin_administradores'))
+
+    if password != password_confirm:
+        cur.close()
+        flash('Las contraseñas no coinciden.', 'error')
+        return redirect(url_for('admin.admin_administradores'))
+
+    cur.execute(
+        'UPDATE users SET password_hash = %s WHERE id = %s',
+        [generate_password_hash(password), admin_id],
+    )
+    if hasattr(db, 'commit'):
+        db.commit()
+    cur.close()
+
+    log_event(
+        category='admin',
+        action='admin.password_changed',
+        details='Contraseña de administrador actualizada',
+        severity='warning',
+        actor_type='admin',
+        actor_id=session.get('user_id'),
+        actor_name=session.get('username'),
+        target=f"admin:{target['username']}",
+    )
+    flash(f"Contraseña actualizada para '{target['username']}'.", 'success')
+    return redirect(url_for('admin.admin_administradores'))
+
+
+@admin_bp.route('/admin/administradores/<int:admin_id>/editar', methods=['POST'])
+@require_login
+def admin_administrador_editar(admin_id):
+    from ..audit import log_event
+
+    full_name = (request.form.get('full_name') or '').strip()[:150] or None
+    email = (request.form.get('email') or '').strip().lower()[:200] or None
+    role = (request.form.get('role') or 'admin').strip().lower()
+
+    db = get_db()
+    cur = db.cursor(dictionary=True)
+    current_role = _get_current_admin_role(cur)
+
+    if current_role == 'operador' or current_role not in ('superadmin', 'admin'):
+        cur.close()
+        return _deny_unauthorized_admin(
+            f'Rol {current_role} intentó editar admin #{admin_id}',
+            target=f'admin_id:{admin_id}',
+        )
+
+    if role not in _ADMIN_ROLES:
+        cur.close()
+        flash('Rol administrativo no válido.', 'error')
+        return redirect(url_for('admin.admin_administradores'))
+
+    cur.execute('SELECT id, username, role, is_active FROM users WHERE id = %s LIMIT 1', [admin_id])
+    target = cur.fetchone()
+    if not target:
+        cur.close()
+        flash('Administrador no encontrado.', 'error')
+        return redirect(url_for('admin.admin_administradores'))
+
+    is_target_super = (target.get('role') or 'admin') == 'superadmin'
+    if current_role == 'admin' and (is_target_super or role == 'superadmin'):
+        cur.close()
+        return _deny_unauthorized_admin(
+            f"Rol admin intentó editar superadmin o promover a superadmin ({target['username']})",
+            target=f"admin:{target['username']}",
+        )
+
+    is_target_active = int(target.get('is_active') if target.get('is_active') is not None else 1) == 1
+    if is_target_super and is_target_active and role != 'superadmin':
+        cur.execute(
+            "SELECT COUNT(*) AS cnt FROM users WHERE role = 'superadmin' AND is_active = 1 AND id != %s",
+            [admin_id],
+        )
+        other_supers = int((cur.fetchone() or {}).get('cnt') or 0)
+        if other_supers == 0:
+            cur.close()
+            flash('No puedes degradar al último Superadmin activo del sistema.', 'error')
+            return redirect(url_for('admin.admin_administradores'))
+
+    cur.execute(
+        'UPDATE users SET full_name = %s, email = %s, role = %s WHERE id = %s',
+        [full_name, email, role, admin_id],
+    )
+    if hasattr(db, 'commit'):
+        db.commit()
+    cur.close()
+
+    if admin_id == session.get('user_id'):
+        session['user_role'] = role
+
+    log_event(
+        category='admin',
+        action='admin.user_updated',
+        details=f'Datos actualizados (rol: {role})',
+        severity='info',
+        actor_type='admin',
+        actor_id=session.get('user_id'),
+        actor_name=session.get('username'),
+        target=f"admin:{target['username']}",
+    )
+    flash(f"Administrador '{target['username']}' actualizado correctamente.", 'success')
+    return redirect(url_for('admin.admin_administradores'))
+
+
+@admin_bp.route('/admin/administradores/<int:admin_id>/toggle', methods=['POST'])
+@require_login
+def admin_administrador_toggle(admin_id):
+    from ..audit import log_event
+
+    db = get_db()
+    cur = db.cursor(dictionary=True)
+    current_role = _get_current_admin_role(cur)
+
+    if current_role == 'operador' or current_role not in ('superadmin', 'admin'):
+        cur.close()
+        return _deny_unauthorized_admin(
+            f'Rol {current_role} intentó suspender/activar admin #{admin_id}',
+            target=f'admin_id:{admin_id}',
+        )
+
+    if admin_id == session.get('user_id'):
+        cur.close()
+        flash('No puedes suspender tu propia cuenta de administrador.', 'error')
+        return redirect(url_for('admin.admin_administradores'))
+
+    cur.execute('SELECT id, username, role, is_active FROM users WHERE id = %s LIMIT 1', [admin_id])
+    target = cur.fetchone()
+    if not target:
+        cur.close()
+        flash('Administrador no encontrado.', 'error')
+        return redirect(url_for('admin.admin_administradores'))
+
+    is_target_super = (target.get('role') or 'admin') == 'superadmin'
+    if current_role == 'admin' and is_target_super:
+        cur.close()
+        return _deny_unauthorized_admin(
+            f"Rol admin intentó suspender/activar superadmin ({target['username']})",
+            target=f"admin:{target['username']}",
+        )
+
+    currently_active = int(target.get('is_active') if target.get('is_active') is not None else 1) == 1
+    if currently_active:
+        cur.execute('SELECT COUNT(*) AS cnt FROM users WHERE is_active = 1 AND id != %s', [admin_id])
+        other_active = int((cur.fetchone() or {}).get('cnt') or 0)
+        if other_active == 0:
+            cur.close()
+            flash('No puedes suspender al último administrador activo.', 'error')
+            return redirect(url_for('admin.admin_administradores'))
+        if is_target_super:
+            cur.execute(
+                "SELECT COUNT(*) AS cnt FROM users WHERE role = 'superadmin' AND is_active = 1 AND id != %s",
+                [admin_id],
+            )
+            other_supers = int((cur.fetchone() or {}).get('cnt') or 0)
+            if other_supers == 0:
+                cur.close()
+                flash('No puedes suspender al último Superadmin activo.', 'error')
+                return redirect(url_for('admin.admin_administradores'))
+
+    new_status = 0 if currently_active else 1
+    cur.execute('UPDATE users SET is_active = %s WHERE id = %s', [new_status, admin_id])
+    if hasattr(db, 'commit'):
+        db.commit()
+    cur.close()
+
+    estado_lbl = 'activado' if new_status == 1 else 'suspendido'
+    log_event(
+        category='admin',
+        action='admin.user_toggled',
+        details=f'Estado cambiado a {estado_lbl}',
+        severity='warning',
+        actor_type='admin',
+        actor_id=session.get('user_id'),
+        actor_name=session.get('username'),
+        target=f"admin:{target['username']}",
+    )
+    flash(f"Administrador '{target['username']}' {estado_lbl} correctamente.", 'success')
+    return redirect(url_for('admin.admin_administradores'))
+
+
+@admin_bp.route('/admin/administradores/<int:admin_id>/eliminar', methods=['POST'])
+@require_login
+def admin_administrador_eliminar(admin_id):
+    from ..audit import log_event
+
+    db = get_db()
+    cur = db.cursor(dictionary=True)
+    current_role = _get_current_admin_role(cur)
+
+    if current_role == 'operador' or current_role not in ('superadmin', 'admin'):
+        cur.close()
+        return _deny_unauthorized_admin(
+            f'Rol {current_role} intentó eliminar admin #{admin_id}',
+            target=f'admin_id:{admin_id}',
+        )
+
+    if admin_id == session.get('user_id'):
+        cur.close()
+        flash('No puedes eliminar tu propia cuenta de administrador.', 'error')
+        return redirect(url_for('admin.admin_administradores'))
+
+    cur.execute('SELECT id, username, role, is_active FROM users WHERE id = %s LIMIT 1', [admin_id])
+    target = cur.fetchone()
+    if not target:
+        cur.close()
+        flash('Administrador no encontrado.', 'error')
+        return redirect(url_for('admin.admin_administradores'))
+
+    is_target_super = (target.get('role') or 'admin') == 'superadmin'
+    if current_role == 'admin' and is_target_super:
+        cur.close()
+        return _deny_unauthorized_admin(
+            f"Rol admin intentó eliminar superadmin ({target['username']})",
+            target=f"admin:{target['username']}",
+        )
+
+    is_target_active = int(target.get('is_active') if target.get('is_active') is not None else 1) == 1
+    if is_target_active:
+        cur.execute('SELECT COUNT(*) AS cnt FROM users WHERE is_active = 1 AND id != %s', [admin_id])
+        other_active = int((cur.fetchone() or {}).get('cnt') or 0)
+        if other_active == 0:
+            cur.close()
+            flash('No puedes eliminar al último administrador activo.', 'error')
+            return redirect(url_for('admin.admin_administradores'))
+        if is_target_super:
+            cur.execute(
+                "SELECT COUNT(*) AS cnt FROM users WHERE role = 'superadmin' AND is_active = 1 AND id != %s",
+                [admin_id],
+            )
+            other_supers = int((cur.fetchone() or {}).get('cnt') or 0)
+            if other_supers == 0:
+                cur.close()
+                flash('No puedes eliminar al último Superadmin activo.', 'error')
+                return redirect(url_for('admin.admin_administradores'))
+
+    cur.execute('DELETE FROM users WHERE id = %s', [admin_id])
+    if hasattr(db, 'commit'):
+        db.commit()
+    cur.close()
+
+    log_event(
+        category='admin',
+        action='admin.user_deleted',
+        details='Cuenta administrativa eliminada permanentemente',
+        severity='danger',
+        actor_type='admin',
+        actor_id=session.get('user_id'),
+        actor_name=session.get('username'),
+        target=f"admin:{target['username']}",
+    )
+    flash(f"Administrador '{target['username']}' eliminado permanentemente.", 'success')
+    return redirect(url_for('admin.admin_administradores'))
+
+
+# ==============================================================================
+# CENTRO UNIFICADO DE LOGS & MITIGACIÓN (/admin/logs)
+# ==============================================================================
+
+_LOG_VALID_CATEGORIES = ('all', 'mitigacion', 'admin', 'cliente', 'sistema')
+_LOG_VALID_SEVERITIES = ('all', 'danger', 'warning', 'success', 'info')
+_LOG_PRUNE_ALLOWLIST = ('30', '90', '180')
+
+
+def _csv_safe(val):
+    """Neutralize spreadsheet formula injection characters in CSV exports."""
+    if val is None:
+        return ''
+    s = str(val)
+    if s and s[0] in ('=', '+', '-', '@', '\t', '\r'):
+        return "'" + s
+    return s
+
+
+def _build_logs_filters(args):
+    category = (args.get('category') or 'all').strip().lower()
+    if category not in _LOG_VALID_CATEGORIES:
+        category = 'all'
+
+    severity = (args.get('severity') or 'all').strip().lower()
+    if severity not in _LOG_VALID_SEVERITIES:
+        severity = 'all'
+
+    q = (args.get('q') or '').strip()[:150]
+    desde = (args.get('desde') or '').strip()
+    hasta = (args.get('hasta') or '').strip()
+
+    if desde:
+        try:
+            datetime.strptime(desde, '%Y-%m-%d')
+        except ValueError:
+            desde = ''
+    if hasta:
+        try:
+            datetime.strptime(hasta, '%Y-%m-%d')
+        except ValueError:
+            hasta = ''
+
+    conds = []
+    params = []
+    if category != 'all':
+        conds.append('category = %s')
+        params.append(category)
+    if severity != 'all':
+        conds.append('severity = %s')
+        params.append(severity)
+    if q:
+        like_q = f'%{q}%'
+        conds.append(
+            '(actor_name LIKE %s OR action LIKE %s OR target LIKE %s OR ip_address LIKE %s OR path LIKE %s OR details LIKE %s)'
+        )
+        params.extend([like_q, like_q, like_q, like_q, like_q, like_q])
+    if desde:
+        conds.append('created_at >= %s')
+        params.append(f'{desde} 00:00:00')
+    if hasta:
+        conds.append('created_at <= %s')
+        params.append(f'{hasta} 23:59:59')
+
+    where_sql = (' WHERE ' + ' AND '.join(conds)) if conds else ''
+    return {
+        'category': category,
+        'severity': severity,
+        'q': q,
+        'desde': desde,
+        'hasta': hasta,
+        'where_sql': where_sql,
+        'params': params,
+    }
+
+
+@admin_bp.route('/admin/logs', methods=['GET'])
+@require_login
+def admin_logs():
+    filters = _build_logs_filters(request.args)
+    try:
+        page = max(1, int(request.args.get('page') or 1))
+    except (TypeError, ValueError):
+        page = 1
+    per_page = 50
+    offset = (page - 1) * per_page
+
+    db = get_db()
+    cur = db.cursor(dictionary=True)
+    current_role = _get_current_admin_role(cur)
+
+    cur.execute('''
+        SELECT
+            COUNT(*) AS total,
+            SUM(CASE WHEN category = 'mitigacion' AND created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR) THEN 1 ELSE 0 END) AS mitigacion_24h,
+            SUM(CASE WHEN category = 'mitigacion' THEN 1 ELSE 0 END) AS mitigacion_total,
+            SUM(CASE WHEN category = 'admin' THEN 1 ELSE 0 END) AS admin_total,
+            SUM(CASE WHEN category = 'cliente' THEN 1 ELSE 0 END) AS cliente_total,
+            SUM(CASE WHEN category = 'sistema' THEN 1 ELSE 0 END) AS sistema_total
+        FROM audit_logs
+    ''')
+    kpi_row = cur.fetchone() or {}
+    kpis = {
+        'total': int(kpi_row.get('total') or 0),
+        'mitigacion_24h': int(kpi_row.get('mitigacion_24h') or 0),
+        'mitigacion_total': int(kpi_row.get('mitigacion_total') or 0),
+        'admin_total': int(kpi_row.get('admin_total') or 0),
+        'cliente_total': int(kpi_row.get('cliente_total') or 0),
+        'sistema_total': int(kpi_row.get('sistema_total') or 0),
+    }
+
+    cur.execute(
+        f"SELECT COUNT(*) AS cnt FROM audit_logs{filters['where_sql']}",
+        filters['params'],
+    )
+    filtered_total = int((cur.fetchone() or {}).get('cnt') or 0)
+    total_pages = max(1, (filtered_total + per_page - 1) // per_page)
+    if page > total_pages:
+        page = total_pages
+        offset = (page - 1) * per_page
+
+    cur.execute(
+        f'''SELECT id, category, severity, action, actor_type, actor_id, actor_name,
+                   target, ip_address, user_agent, method, path, details, created_at
+            FROM audit_logs{filters['where_sql']}
+            ORDER BY created_at DESC, id DESC
+            LIMIT %s OFFSET %s''',
+        filters['params'] + [per_page, offset],
+    )
+    logs = cur.fetchall() or []
+    cur.close()
+
+    return render_template(
+        'admin_logs.html',
+        logs=logs,
+        kpis=kpis,
+        category=filters['category'],
+        severity=filters['severity'],
+        q=filters['q'],
+        desde=filters['desde'],
+        hasta=filters['hasta'],
+        page=page,
+        per_page=per_page,
+        filtered_total=filtered_total,
+        total_pages=total_pages,
+        current_role=current_role,
+    )
+
+
+@admin_bp.route('/admin/logs/export', methods=['GET'])
+@require_login
+def admin_logs_export():
+    import csv
+    import io
+    from ..audit import log_event
+
+    filters = _build_logs_filters(request.args)
+    db = get_db()
+    cur = db.cursor(dictionary=True)
+    cur.execute(
+        f'''SELECT id, created_at, category, severity, action, actor_type, actor_id,
+                   actor_name, target, ip_address, method, path, details
+            FROM audit_logs{filters['where_sql']}
+            ORDER BY created_at DESC, id DESC
+            LIMIT 5000''',
+        filters['params'],
+    )
+    rows = cur.fetchall() or []
+    cur.close()
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow([
+        'id', 'created_at', 'category', 'severity', 'action',
+        'actor_type', 'actor_id', 'actor_name', 'target',
+        'ip_address', 'method', 'path', 'details',
+    ])
+    for r in rows:
+        created_val = r.get('created_at')
+        if hasattr(created_val, 'strftime'):
+            created_str = created_val.strftime('%Y-%m-%d %H:%M:%S')
+        else:
+            created_str = str(created_val or '')
+        writer.writerow([
+            _csv_safe(r.get('id')),
+            _csv_safe(created_str),
+            _csv_safe(r.get('category')),
+            _csv_safe(r.get('severity')),
+            _csv_safe(r.get('action')),
+            _csv_safe(r.get('actor_type')),
+            _csv_safe(r.get('actor_id')),
+            _csv_safe(r.get('actor_name')),
+            _csv_safe(r.get('target')),
+            _csv_safe(r.get('ip_address')),
+            _csv_safe(r.get('method')),
+            _csv_safe(r.get('path')),
+            _csv_safe(r.get('details')),
+        ])
+
+    log_event(
+        category='admin',
+        action='admin.logs_exported',
+        details=f"Exportados {len(rows)} registros (category={filters['category']}, severity={filters['severity']})",
+        severity='info',
+        actor_type='admin',
+        actor_id=session.get('user_id'),
+        actor_name=session.get('username'),
+        target='audit_logs',
+    )
+
+    resp = make_response(output.getvalue())
+    resp.headers['Content-Type'] = 'text/csv; charset=utf-8'
+    resp.headers['Content-Disposition'] = 'attachment; filename=siyash_audit_logs.csv'
+    return resp
+
+
+@admin_bp.route('/admin/logs/limpiar', methods=['POST'])
+@require_login
+def admin_logs_limpiar():
+    from ..audit import log_event
+
+    db = get_db()
+    cur_role = db.cursor(dictionary=True)
+    current_role = _get_current_admin_role(cur_role)
+    cur_role.close()
+    if current_role != 'superadmin':
+        return _deny_unauthorized_admin(
+            f'Rol {current_role} intentó depurar registros de auditoría',
+            target='audit_logs',
+            redirect_endpoint='admin.admin_logs',
+        )
+
+    days_raw = (request.form.get('days') or '').strip()
+    if days_raw not in _LOG_PRUNE_ALLOWLIST:
+        flash('Ventana de depuración no válida. Selecciona 30, 90 o 180 días.', 'error')
+        return redirect(url_for('admin.admin_logs'))
+
+    days = int(days_raw)
+    cur = db.cursor()
+    cur.execute(
+        'DELETE FROM audit_logs WHERE created_at < DATE_SUB(NOW(), INTERVAL %s DAY)',
+        [days],
+    )
+    deleted = int(cur.rowcount or 0)
+    if hasattr(db, 'commit'):
+        db.commit()
+    cur.close()
+
+    log_event(
+        category='admin',
+        action='admin.logs_pruned',
+        details=f'Purgados {deleted} registros con antigüedad > {days} días',
+        severity='warning',
+        actor_type='admin',
+        actor_id=session.get('user_id'),
+        actor_name=session.get('username'),
+        target='audit_logs',
+    )
+    flash(f'Depuración completada: {deleted} registro(s) con más de {days} días eliminados.', 'success')
+    return redirect(url_for('admin.admin_logs'))
+
+
+

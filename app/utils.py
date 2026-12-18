@@ -42,6 +42,71 @@ def require_login(f):
         if 'user_id' not in session:
             flash('Iniciá sesión para continuar', 'error')
             return redirect(url_for('admin.login'))
+
+        db_check = None
+        cur = None
+        try:
+            from .db import get_db_direct
+            db_check = get_db_direct()
+        except Exception:
+            db_check = None
+
+        if db_check is not None:
+            try:
+                cur = db_check.cursor(dictionary=True)
+                cur.execute(
+                    'SELECT id, username, is_active, role FROM users WHERE id = %s LIMIT 1',
+                    [session['user_id']],
+                )
+                row = cur.fetchone()
+                is_deleted = row is None
+                is_suspended = (
+                    isinstance(row, dict)
+                    and row.get('is_active') is not None
+                    and int(row['is_active']) == 0
+                )
+                if is_deleted or is_suspended:
+                    revoked_id = session.get('user_id')
+                    revoked_user = session.get('username') or (row.get('username') if isinstance(row, dict) else '') or ''
+                    reason = (
+                        f'Sesión revocada para administrador eliminado (id={revoked_id})'
+                        if is_deleted else
+                        f'Sesión revocada para administrador suspendido ({revoked_user})'
+                    )
+                    session.pop('user_id', None)
+                    session.pop('username', None)
+                    session.pop('user_role', None)
+                    try:
+                        from .audit import log_event
+                        log_event(
+                            category='mitigacion',
+                            action='mitigation.admin_session_revoked',
+                            details=reason,
+                            severity='warning',
+                            actor_type='admin',
+                            actor_id=revoked_id,
+                            actor_name=revoked_user or None,
+                            target=f'admin:{revoked_user}' if revoked_user else f'admin_id:{revoked_id}',
+                        )
+                    except Exception:
+                        pass
+                    flash('Tu sesión de administrador ya no es válida.', 'error')
+                    return redirect(url_for('admin.login'))
+                if isinstance(row, dict):
+                    session['user_role'] = row.get('role') or 'admin'
+            except Exception:
+                pass
+            finally:
+                if cur is not None:
+                    try:
+                        cur.close()
+                    except Exception:
+                        pass
+                try:
+                    db_check.close()
+                except Exception:
+                    pass
+
         return f(*args, **kwargs)
     return decorated
 

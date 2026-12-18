@@ -1,0 +1,382 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+  <div>
+    <h1 class="text-xl sm:text-2xl font-bold text-slate-900">Usuarios Administradores</h1>
+    <p class="text-sm text-slate-500 mt-1">Gestiona el acceso al backoffice de Siyash, roles operativos, contraseñas y sesiones administrativas.</p>
+  </div>
+  <div class="flex flex-wrap items-center gap-2">
+    <a href="/admin/logs?category=admin" class="px-3.5 py-2 bg-white text-slate-700 border border-slate-200 rounded-lg text-xs sm:text-sm font-medium hover:bg-slate-50 transition-colors shadow-sm inline-flex items-center gap-1.5">
+      <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+      Ver Auditoría Admin
+    </a>
+    {% if current_role in ('superadmin', 'admin') %}
+    <button type="button" id="btn-open-crear-admin" class="px-4 py-2 bg-slate-900 text-white rounded-lg text-xs sm:text-sm font-medium hover:bg-slate-800 transition-colors shadow-sm inline-flex items-center gap-1.5">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"/></svg>
+      Crear Nuevo Admin
+    </button>
+    {% endif %}
+  </div>
+</div>
+
+<!-- KPI Cards -->
+<div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
+  <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+    <p class="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Total Administradores</p>
+    <p class="text-2xl font-bold text-slate-900 mt-1">{{ kpis.total }}</p>
+    <p class="text-[11px] text-slate-400 mt-0.5">Cuentas registradas</p>
+  </div>
+  <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+    <p class="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Activos</p>
+    <p class="text-2xl font-bold text-emerald-700 mt-1">{{ kpis.activos }}</p>
+    <p class="text-[11px] text-slate-400 mt-0.5">Con acceso habilitado</p>
+  </div>
+  <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+    <p class="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Suspendidos</p>
+    <p class="text-2xl font-bold text-slate-700 mt-1">{{ kpis.suspendidos }}</p>
+    <p class="text-[11px] text-slate-400 mt-0.5">Acceso bloqueado</p>
+  </div>
+  <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+    <p class="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Superadmins</p>
+    <p class="text-2xl font-bold text-slate-900 mt-1">{{ kpis.superadmins }}</p>
+    <p class="text-[11px] text-slate-400 mt-0.5">Control total del panel</p>
+  </div>
+</div>
+
+<!-- Admin Users Table -->
+<div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden mb-8">
+  <div class="overflow-x-auto">
+    <table class="w-full text-left text-sm text-slate-600">
+      <thead class="bg-slate-50 text-[11px] font-medium uppercase tracking-wider text-slate-500 border-b border-slate-100">
+        <tr>
+          <th class="py-3 px-4">Administrador</th>
+          <th class="py-3 px-4">Rol</th>
+          <th class="py-3 px-4">Estado</th>
+          <th class="py-3 px-4">Último Acceso</th>
+          <th class="py-3 px-4">Creado</th>
+          <th class="py-3 px-4 text-right">Acciones</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-100">
+        {% if admins %}
+          {% for a in admins %}
+          {% set is_self = (current_user_id is not none and a.id == current_user_id) %}
+          {% set a_role = a.role or 'admin' %}
+          {% set a_active = (a.is_active is none) or (a.is_active|int == 1) %}
+          <tr class="hover:bg-slate-50/70 transition-colors">
+            <td class="py-3.5 px-4">
+              <div class="flex items-center gap-3">
+                <div class="w-8 h-8 rounded-full {{ 'bg-slate-900 text-white' if a_active else 'bg-slate-200 text-slate-500' }} font-bold text-xs flex items-center justify-center shrink-0 uppercase">
+                  {{ a.username[:2] }}
+                </div>
+                <div>
+                  <div class="font-semibold text-slate-900 text-sm flex items-center gap-1.5">
+                    <span>{{ a.username }}</span>
+                    {% if is_self %}
+                      <span class="px-1.5 py-0.5 bg-slate-900 text-white text-[10px] font-semibold rounded">Tú</span>
+                    {% endif %}
+                  </div>
+                  <div class="text-xs text-slate-500">
+                    {{ a.full_name or 'Sin nombre registrado' }}
+                    {% if a.email %}
+                      <span class="text-slate-300 mx-1">&middot;</span>
+                      <span class="font-mono text-slate-400">{{ a.email }}</span>
+                    {% endif %}
+                  </div>
+                </div>
+              </div>
+            </td>
+            <td class="py-3.5 px-4">
+              {% if a_role == 'superadmin' %}
+                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-900 text-white">Superadmin</span>
+              {% elif a_role == 'operador' %}
+                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200">Operador</span>
+              {% else %}
+                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-200/80 text-slate-800">Admin</span>
+              {% endif %}
+            </td>
+            <td class="py-3.5 px-4">
+              {% if a_active %}
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/60">
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Activo
+                </span>
+              {% else %}
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-red-50 text-red-700 border border-red-200/60">
+                  <span class="w-1.5 h-1.5 rounded-full bg-red-500"></span> Suspendido
+                </span>
+              {% endif %}
+            </td>
+            <td class="py-3.5 px-4 text-xs">
+              {% if a.last_login_at %}
+                <div class="text-slate-700 font-medium">{{ a.last_login_at.strftime('%d/%m/%Y %H:%M') if a.last_login_at.strftime is defined else a.last_login_at }}</div>
+                <div class="text-[11px] font-mono text-slate-400">{{ a.last_login_ip or 'IP no registrada' }}</div>
+              {% else %}
+                <span class="text-slate-400 italic">Sin ingresos</span>
+              {% endif %}
+            </td>
+            <td class="py-3.5 px-4 text-xs text-slate-500">
+              <div>{{ a.created_at.strftime('%d/%m/%Y') if a.created_at and a.created_at.strftime is defined else (a.created_at or 'N/A') }}</div>
+              {% if a.created_by %}
+                <div class="text-[11px] text-slate-400">por {{ a.created_by }}</div>
+              {% endif %}
+            </td>
+            <td class="py-3.5 px-4 text-right">
+              {% set can_manage_row = (current_role == 'superadmin') or (current_role == 'admin' and a_role != 'superadmin') %}
+              <div class="flex items-center justify-end gap-1.5">
+                {% if can_manage_row %}
+                <!-- Cambiar Clave -->
+                <button type="button"
+                        class="btn-cambiar-clave p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors"
+                        title="Cambiar contraseña"
+                        data-id="{{ a.id }}"
+                        data-username="{{ a.username }}">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"/></svg>
+                </button>
+
+                <!-- Editar -->
+                <button type="button"
+                        class="btn-editar-admin p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors"
+                        title="Editar datos y rol"
+                        data-id="{{ a.id }}"
+                        data-username="{{ a.username }}"
+                        data-full-name="{{ a.full_name or '' }}"
+                        data-email="{{ a.email or '' }}"
+                        data-role="{{ a_role }}">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                </button>
+
+                {% if not is_self %}
+                <!-- Suspender / Activar -->
+                <form method="POST" action="/admin/administradores/{{ a.id }}/toggle" class="inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                  <button type="submit"
+                          class="p-1.5 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded-md transition-colors"
+                          title="{{ 'Suspender administrador' if a_active else 'Reactivar administrador' }}">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"/></svg>
+                  </button>
+                </form>
+
+                <!-- Eliminar -->
+                <form method="POST" action="/admin/administradores/{{ a.id }}/eliminar" class="inline form-eliminar-admin" data-username="{{ a.username }}">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                  <button type="submit"
+                          class="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors"
+                          title="Eliminar administrador">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                  </button>
+                </form>
+                {% else %}
+                <span class="px-2 py-1 text-[11px] text-slate-400 italic">Sesión actual</span>
+                {% endif %}
+                {% else %}
+                <span class="px-2 py-1 text-[11px] text-slate-400 italic">{{ 'Protegido' if a_role == 'superadmin' else 'Solo lectura' }}</span>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        {% else %}
+          <tr>
+            <td colspan="6" class="text-center py-12 text-slate-400 text-sm">
+              No hay cuentas administrativas registradas.
+            </td>
+          </tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if current_role in ('superadmin', 'admin') %}
+<!-- MODAL 1: Crear Nuevo Admin -->
+<div id="modal-crear-admin" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl shadow-xl max-w-md w-full overflow-hidden border border-slate-200">
+    <div class="p-5 border-b border-slate-100 flex items-center justify-between">
+      <h3 class="text-base font-bold text-slate-900">Crear Nuevo Admin</h3>
+      <button type="button" class="btn-close-modal text-slate-400 hover:text-slate-600" data-target="modal-crear-admin">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <form method="POST" action="/admin/administradores/crear" class="p-5 space-y-4">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+      <div>
+        <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">Usuario *</label>
+        <input type="text" name="username" required minlength="3" maxlength="50" pattern="[a-zA-Z0-9._-]{3,50}" placeholder="ej. carolina.ops" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-slate-900">
+        <p class="text-[11px] text-slate-400 mt-1">3 a 50 caracteres: letras, números, punto, guión y guión bajo.</p>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">Nombre Completo</label>
+          <input type="text" name="full_name" maxlength="150" placeholder="Ej. Carolina Silva" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-slate-900">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">Rol *</label>
+          <select name="role" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-slate-900 bg-white">
+            <option value="admin">Admin</option>
+            <option value="operador">Operador</option>
+            {% if current_role == 'superadmin' %}
+            <option value="superadmin">Superadmin</option>
+            {% endif %}
+          </select>
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">Correo Electrónico</label>
+        <input type="email" name="email" maxlength="200" placeholder="admin@siyash.cl" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-slate-900">
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">Contraseña *</label>
+          <input type="password" name="password" required minlength="8" placeholder="Mínimo 8 caracteres" autocomplete="new-password" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-slate-900">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">Confirmar Contraseña *</label>
+          <input type="password" name="password_confirm" required minlength="8" placeholder="Repetir contraseña" autocomplete="new-password" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-slate-900">
+        </div>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+        <button type="button" class="btn-close-modal px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg" data-target="modal-crear-admin">Cancelar</button>
+        <button type="submit" class="px-4 py-2 text-xs font-medium bg-slate-900 text-white hover:bg-slate-800 rounded-lg shadow-sm">Crear Administrador</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL 2: Editar Administrador -->
+<div id="modal-editar-admin" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl shadow-xl max-w-md w-full overflow-hidden border border-slate-200">
+    <div class="p-5 border-b border-slate-100 flex items-center justify-between">
+      <div>
+        <h3 class="text-base font-bold text-slate-900">Editar Administrador</h3>
+        <p id="edit-admin-subtitle" class="text-xs text-slate-500 font-mono mt-0.5"></p>
+      </div>
+      <button type="button" class="btn-close-modal text-slate-400 hover:text-slate-600" data-target="modal-editar-admin">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <form id="form-editar-admin" method="POST" action="" class="p-5 space-y-4">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+      <div>
+        <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">Nombre Completo</label>
+        <input type="text" id="edit-admin-full-name" name="full_name" maxlength="150" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-slate-900">
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">Correo Electrónico</label>
+        <input type="email" id="edit-admin-email" name="email" maxlength="200" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-slate-900">
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">Rol</label>
+        <select id="edit-admin-role" name="role" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-slate-900 bg-white">
+          {% if current_role == 'superadmin' %}
+          <option value="superadmin">Superadmin</option>
+          {% endif %}
+          <option value="admin">Admin</option>
+          <option value="operador">Operador</option>
+        </select>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+        <button type="button" class="btn-close-modal px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg" data-target="modal-editar-admin">Cancelar</button>
+        <button type="submit" class="px-4 py-2 text-xs font-medium bg-slate-900 text-white hover:bg-slate-800 rounded-lg shadow-sm">Guardar Cambios</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL 3: Cambiar Contraseña -->
+<div id="modal-clave-admin" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl shadow-xl max-w-md w-full overflow-hidden border border-slate-200">
+    <div class="p-5 border-b border-slate-100 flex items-center justify-between">
+      <div>
+        <h3 class="text-base font-bold text-slate-900">Cambiar Contraseña</h3>
+        <p id="clave-admin-subtitle" class="text-xs text-slate-500 font-mono mt-0.5"></p>
+      </div>
+      <button type="button" class="btn-close-modal text-slate-400 hover:text-slate-600" data-target="modal-clave-admin">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <form id="form-clave-admin" method="POST" action="" class="p-5 space-y-4">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+      <div>
+        <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">Nueva Contraseña *</label>
+        <input type="password" name="password" required minlength="8" placeholder="Mínimo 8 caracteres" autocomplete="new-password" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-slate-900">
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">Confirmar Nueva Contraseña *</label>
+        <input type="password" name="password_confirm" required minlength="8" placeholder="Repetir contraseña" autocomplete="new-password" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-slate-900">
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+        <button type="button" class="btn-close-modal px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg" data-target="modal-clave-admin">Cancelar</button>
+        <button type="submit" class="px-4 py-2 text-xs font-medium bg-slate-900 text-white hover:bg-slate-800 rounded-lg shadow-sm">Actualizar Contraseña</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+<script>
+(function() {
+  var openCrear = document.getElementById('btn-open-crear-admin');
+  if (openCrear) {
+    openCrear.addEventListener('click', function() {
+      document.getElementById('modal-crear-admin').classList.remove('hidden');
+    });
+  }
+
+  document.querySelectorAll('.btn-close-modal').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      var targetId = btn.getAttribute('data-target');
+      var el = targetId ? document.getElementById(targetId) : null;
+      if (el) el.classList.add('hidden');
+    });
+  });
+
+  document.querySelectorAll('.btn-editar-admin').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      var id = btn.getAttribute('data-id');
+      var username = btn.getAttribute('data-username') || '';
+      var fullName = btn.getAttribute('data-full-name') || '';
+      var email = btn.getAttribute('data-email') || '';
+      var role = btn.getAttribute('data-role') || 'admin';
+
+      document.getElementById('form-editar-admin').action = '/admin/administradores/' + encodeURIComponent(id) + '/editar';
+      document.getElementById('edit-admin-subtitle').textContent = '@' + username;
+      document.getElementById('edit-admin-full-name').value = fullName;
+      document.getElementById('edit-admin-email').value = email;
+      document.getElementById('edit-admin-role').value = role;
+      document.getElementById('modal-editar-admin').classList.remove('hidden');
+    });
+  });
+
+  document.querySelectorAll('.btn-cambiar-clave').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      var id = btn.getAttribute('data-id');
+      var username = btn.getAttribute('data-username') || '';
+      var form = document.getElementById('form-clave-admin');
+      form.action = '/admin/administradores/' + encodeURIComponent(id) + '/clave';
+      form.reset();
+      document.getElementById('clave-admin-subtitle').textContent = '@' + username;
+      document.getElementById('modal-clave-admin').classList.remove('hidden');
+    });
+  });
+
+  document.querySelectorAll('.form-eliminar-admin').forEach(function(form) {
+    form.addEventListener('submit', function(e) {
+      var username = form.getAttribute('data-username') || '';
+      if (!window.confirm('¿Seguro que deseas eliminar permanentemente la cuenta administrativa "' + username + '"?')) {
+        e.preventDefault();
+      }
+    });
+  });
+
+  document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') {
+      ['modal-crear-admin', 'modal-editar-admin', 'modal-clave-admin'].forEach(function(id) {
+        var el = document.getElementById(id);
+        if (el) el.classList.add('hidden');
+      });
+    }
+  });
+})();
+</script>
+{% endblock %}

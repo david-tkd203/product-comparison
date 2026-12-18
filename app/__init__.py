@@ -1,11 +1,13 @@
 import os
-from flask import Flask
+from flask import Flask, request, session, jsonify, flash
 from flask_limiter import Limiter
+from flask_limiter.errors import RateLimitExceeded
 from flask_limiter.util import get_remote_address
-from flask_wtf.csrf import CSRFProtect
+from flask_wtf.csrf import CSRFProtect, CSRFError
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .db import close_db_connection
+from .audit import log_event
 
 csrf = CSRFProtect()
 limiter = Limiter(
@@ -104,5 +106,79 @@ def create_app():
     app.register_blueprint(admin_bp)
     app.register_blueprint(sync_bp)
     app.register_blueprint(customer_bp)
-    
+
+    @app.errorhandler(CSRFError)
+    def handle_csrf_error(e):
+        desc = str(getattr(e, 'description', None) or e)
+        log_event(
+            category='mitigacion',
+            action='mitigation.csrf_rejected',
+            details=desc,
+            severity='warning',
+        )
+        if request.path.startswith('/api/') or request.is_json:
+            return jsonify({'ok': False, 'error': 'Token CSRF inválido o expirado.'}), 400
+        flash('Solicitud rechazada por seguridad (CSRF inválido o expirado). Recarga la página e intenta nuevamente.', 'error')
+        return 'Solicitud rechazada por seguridad (CSRF inválido o expirado).', 400
+
+    @app.errorhandler(429)
+    @app.errorhandler(RateLimitExceeded)
+    def handle_rate_limit(e):
+        desc = str(getattr(e, 'description', None) or e)
+        log_event(
+            category='mitigacion',
+            action='mitigation.rate_limit_429',
+            details=desc,
+            severity='danger',
+        )
+        if request.path.startswith('/api/') or request.is_json:
+            return jsonify({'ok': False, 'error': 'Demasiadas solicitudes. Intenta nuevamente más tarde.'}), 429
+        return 'Demasiadas solicitudes. Por favor espera unos minutos antes de reintentar.', 429
+
+    @app.errorhandler(500)
+    def handle_internal_error(e):
+        orig = getattr(e, 'original_exception', None) or e
+        log_event(
+            category='sistema',
+            action='system.error_500',
+            details=type(orig).__name__,
+            severity='danger',
+        )
+        if request.path.startswith('/api/') or request.is_json:
+            return jsonify({'ok': False, 'error': 'Error interno del servidor.'}), 500
+        return 'Error interno del servidor.', 500
+
+    @app.after_request
+    def _audit_admin_mutations(response):
+        try:
+            if request.method in ('POST', 'PUT', 'DELETE') and session.get('user_id'):
+                p = request.path or ''
+                is_admin_area = (
+                    p.startswith('/admin')
+                    or p.startswith('/pedidos')
+                    or p.startswith('/upload')
+                    or p.startswith('/sync-')
+                )
+                is_explicit = (
+                    p == '/login'
+                    or p.startswith('/admin/administradores')
+                    or p.startswith('/admin/logs')
+                )
+                if is_admin_area and not is_explicit:
+                    sev = 'info' if response.status_code < 400 else 'warning'
+                    verb = 'post' if request.method == 'POST' else request.method.lower()
+                    log_event(
+                        category='admin',
+                        action=f'admin.{verb}:{p}'[:100],
+                        details=f'HTTP {response.status_code}',
+                        severity=sev,
+                        actor_type='admin',
+                        actor_id=session.get('user_id'),
+                        actor_name=session.get('username'),
+                        target=p[:150],
+                    )
+        except Exception:
+            pass
+        return response
+
     return app

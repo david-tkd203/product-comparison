@@ -9,6 +9,7 @@ from .. import csrf, limiter
 
 from ..db import get_db
 from ..utils import _norm_genero, _genero_sql_conds, AROMA_FAMILIES, _classify_family
+from ..audit import log_event
 
 store_bp = Blueprint('store', __name__)
 
@@ -811,6 +812,17 @@ def api_pedido():
             
         db.commit()
 
+        log_event(
+            category='cliente',
+            action='cliente.order_created',
+            details=f'Pedido WhatsApp #{order_id} ({len(final_items)} ítem(s), total ${total})',
+            severity='success',
+            actor_type='cliente' if customer_id else 'anon',
+            actor_id=customer_id,
+            actor_name=email or nombre,
+            target=f'order #{order_id}',
+        )
+
         wa_lines = [f"Hola Siyash! Acabo de registrar mi solicitud #{order_id} a nombre de {nombre}:"]
         for it in final_items:
             line_total_fmt = f"${it['precio'] * it['qty']:,}".replace(',', '.')
@@ -1110,10 +1122,26 @@ def _verify_shopify_webhook_hmac(db):
     hmac_header = (request.headers.get('X-Shopify-Hmac-Sha256') or '').strip()
     if not secrets_to_check:
         logger.error("[SHOPIFY WEBHOOK] Rechazado (fail-closed): no hay secreto configurado (SHOPIFY_WEBHOOK_SECRET / SHOPIFY_CLIENT_SECRET)")
+        log_event(
+            category='mitigacion',
+            action='mitigation.webhook_hmac_failed',
+            details='Webhook rechazado (fail-closed): secreto Shopify no configurado',
+            severity='danger',
+            actor_type='anon',
+            target=request.path,
+        )
         return False, None, jsonify({'ok': False, 'error': 'Webhook secret no configurado'}), 401
 
     if not hmac_header:
         logger.warning("[SHOPIFY WEBHOOK] Rechazado: falta cabecera X-Shopify-Hmac-Sha256")
+        log_event(
+            category='mitigacion',
+            action='mitigation.webhook_hmac_failed',
+            details='Webhook rechazado: falta cabecera X-Shopify-Hmac-Sha256',
+            severity='danger',
+            actor_type='anon',
+            target=request.path,
+        )
         return False, None, jsonify({'ok': False, 'error': 'HMAC faltante'}), 401
 
     hmac_header_bytes = hmac_header.encode('utf-8')
@@ -1126,6 +1154,14 @@ def _verify_shopify_webhook_hmac(db):
             break
     if not valid_hmac:
         logger.warning("[SHOPIFY WEBHOOK] Rechazado: firma HMAC inválida")
+        log_event(
+            category='mitigacion',
+            action='mitigation.webhook_hmac_failed',
+            details='Webhook rechazado: firma HMAC inválida',
+            severity='danger',
+            actor_type='anon',
+            target=request.path,
+        )
         return False, None, jsonify({'ok': False, 'error': 'HMAC inválido'}), 401
 
     try:
@@ -1164,6 +1200,15 @@ def shopify_webhook_order_paid():
         db.commit()
 
     shopify_order_id = str(payload.get('id') or '').strip()
+    log_event(
+        category='sistema',
+        action='sistema.webhook_order-paid',
+        details=f'Shopify #{shopify_order_id} -> local #{local_order_id} (created={bool(created)})',
+        severity='success',
+        actor_type='system',
+        actor_name='shopify_webhook',
+        target=f'order #{local_order_id}' if local_order_id else f'shopify:{shopify_order_id}',
+    )
     if local_order_id and (shopify_order_id or (created and email_ctx and email_ctx.get('email'))):
         app_obj = current_app._get_current_object()
 
@@ -1241,6 +1286,16 @@ def shopify_webhook_order_updated():
     local_order_id, created, _ = ingest_shopify_order(cur, payload, send_email=False)
     if hasattr(db, 'commit'):
         db.commit()
+
+    log_event(
+        category='sistema',
+        action='sistema.webhook_order-updated',
+        details=f'Shopify #{shopify_order_id} ({financial_status}) -> local #{local_order_id}',
+        severity='success',
+        actor_type='system',
+        actor_name='shopify_webhook',
+        target=f'order #{local_order_id}' if local_order_id else f'shopify:{shopify_order_id}',
+    )
 
     if local_order_id:
         app_obj = current_app._get_current_object()
@@ -1344,6 +1399,16 @@ def shopify_webhook_refund_created():
 
     if hasattr(db, 'commit'):
         db.commit()
+
+    log_event(
+        category='sistema',
+        action='sistema.webhook_refund-created',
+        details=f'Shopify #{shopify_order_id} -> local #{local_order["id"]} ({immediate_status}, ${immediate_amount})',
+        severity='success',
+        actor_type='system',
+        actor_name='shopify_webhook',
+        target=f'order #{local_order["id"]}',
+    )
 
     app_obj = current_app._get_current_object()
 
@@ -1563,6 +1628,17 @@ def tienda_resenas_crear():
     if hasattr(db, 'commit'):
         db.commit()
 
+    log_event(
+        category='cliente',
+        action='cliente.review_created',
+        details=f'Reseña registrada ({rating}★, sku={product_sku or "general"})',
+        severity='success',
+        actor_type='cliente',
+        actor_id=customer_id,
+        actor_name=session.get('customer_email') or autor_nombre,
+        target=f'sku:{product_sku}' if product_sku else 'tienda',
+    )
+
     clear_store_cache()
     flash('¡Gracias por compartir tu experiencia! Tu reseña ya está publicada.', 'success')
     return redirect(redirect_url)
@@ -1729,6 +1805,17 @@ def tienda_resenar_invitacion_post(token):
     ])
     if hasattr(db, 'commit'):
         db.commit()
+
+    log_event(
+        category='cliente',
+        action='cliente.review_created',
+        details=f'Reseña por invitación ({rating}★, sku={product_sku or "general"})',
+        severity='success',
+        actor_type='cliente' if session.get('customer_id') else 'anon',
+        actor_id=session.get('customer_id'),
+        actor_name=autor_email or autor_nombre,
+        target=f'invite:{invite["id"]}',
+    )
 
     clear_store_cache()
 

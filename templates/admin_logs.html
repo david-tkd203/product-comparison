@@ -1,0 +1,267 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+  <div>
+    <h1 class="text-xl sm:text-2xl font-bold text-slate-900">Centro de Logs &amp; Mitigación</h1>
+    <p class="text-sm text-slate-500 mt-1">Auditoría unificada de seguridad, bloqueos automáticos, acciones administrativas, actividad de clientes y webhooks del sistema.</p>
+  </div>
+  <div class="flex flex-wrap items-center gap-2">
+    <a href="/admin/logs/export?category={{ category|urlencode }}&amp;severity={{ severity|urlencode }}&amp;q={{ q|urlencode }}&amp;desde={{ desde|urlencode }}&amp;hasta={{ hasta|urlencode }}"
+       class="px-3.5 py-2 bg-white text-slate-700 border border-slate-200 rounded-lg text-xs sm:text-sm font-medium hover:bg-slate-50 transition-colors shadow-sm inline-flex items-center gap-1.5">
+      <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+      Exportar CSV
+    </a>
+    {% if current_role == 'superadmin' %}
+    <button type="button" id="btn-open-prune-logs" class="px-3.5 py-2 bg-slate-900 text-white rounded-lg text-xs sm:text-sm font-medium hover:bg-slate-800 transition-colors shadow-sm inline-flex items-center gap-1.5">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+      Depurar Antiguos
+    </button>
+    {% endif %}
+  </div>
+</div>
+
+<!-- 4 KPI Cards -->
+<div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
+  <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+    <p class="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Mitigación &amp; Seguridad</p>
+    <p class="text-2xl font-bold text-red-700 mt-1">{{ kpis.mitigacion_24h }} <span class="text-xs font-normal text-slate-500">últimas 24h</span></p>
+    <p class="text-[11px] text-slate-400 mt-0.5">{{ kpis.mitigacion_total }} eventos totales</p>
+  </div>
+  <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+    <p class="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Actividad Admin</p>
+    <p class="text-2xl font-bold text-slate-900 mt-1">{{ kpis.admin_total }}</p>
+    <p class="text-[11px] text-slate-400 mt-0.5">Cambios y accesos backoffice</p>
+  </div>
+  <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+    <p class="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Actividad Clientes</p>
+    <p class="text-2xl font-bold text-emerald-700 mt-1">{{ kpis.cliente_total }}</p>
+    <p class="text-[11px] text-slate-400 mt-0.5">Pedidos, sesiones, canjes y reseñas</p>
+  </div>
+  <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+    <p class="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Sistema &amp; Webhooks</p>
+    <p class="text-2xl font-bold text-slate-700 mt-1">{{ kpis.sistema_total }}</p>
+    <p class="text-[11px] text-slate-400 mt-0.5">{{ kpis.total }} registros en total</p>
+  </div>
+</div>
+
+<!-- Category Tabs -->
+<div class="flex flex-wrap items-center gap-1.5 mb-4">
+  {% set tabs = [
+    ('all', 'Todos', kpis.total),
+    ('mitigacion', 'Mitigación & Seguridad', kpis.mitigacion_total),
+    ('admin', 'Usuarios Admin', kpis.admin_total),
+    ('cliente', 'Usuarios Clientes', kpis.cliente_total),
+    ('sistema', 'Sistema & Webhooks', kpis.sistema_total),
+  ] %}
+  {% for tab_key, tab_label, tab_count in tabs %}
+    <a href="/admin/logs?category={{ tab_key }}&amp;severity={{ severity|urlencode }}&amp;q={{ q|urlencode }}&amp;desde={{ desde|urlencode }}&amp;hasta={{ hasta|urlencode }}"
+       class="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors inline-flex items-center gap-1.5 {{ 'bg-slate-900 text-white shadow-sm' if category == tab_key else 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100' }}">
+      <span>{{ tab_label }}</span>
+      <span class="px-1.5 py-0.2 rounded-full text-[10px] {{ 'bg-white/20 text-white' if category == tab_key else 'bg-slate-100 text-slate-500' }}">{{ tab_count }}</span>
+    </a>
+  {% endfor %}
+</div>
+
+<!-- Filter Bar -->
+<div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 mb-6">
+  <form method="GET" action="/admin/logs" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+    <input type="hidden" name="category" value="{{ category }}"/>
+    <div class="lg:col-span-4">
+      <label class="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Búsqueda</label>
+      <input type="text" name="q" value="{{ q }}" placeholder="Actor, acción, destino, IP, ruta o detalle..." class="w-full px-3 py-2 text-xs sm:text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-slate-900">
+    </div>
+    <div class="lg:col-span-2">
+      <label class="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Severidad</label>
+      <select name="severity" class="w-full px-3 py-2 text-xs sm:text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-slate-900 bg-white text-slate-700">
+        <option value="all" {% if severity == 'all' %}selected{% endif %}>Todas</option>
+        <option value="danger" {% if severity == 'danger' %}selected{% endif %}>Crítica (Danger)</option>
+        <option value="warning" {% if severity == 'warning' %}selected{% endif %}>Alerta (Warning)</option>
+        <option value="success" {% if severity == 'success' %}selected{% endif %}>Éxito (Success)</option>
+        <option value="info" {% if severity == 'info' %}selected{% endif %}>Info</option>
+      </select>
+    </div>
+    <div class="lg:col-span-2">
+      <label class="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Desde</label>
+      <input type="date" name="desde" value="{{ desde }}" class="w-full px-3 py-2 text-xs sm:text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-slate-900">
+    </div>
+    <div class="lg:col-span-2">
+      <label class="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Hasta</label>
+      <input type="date" name="hasta" value="{{ hasta }}" class="w-full px-3 py-2 text-xs sm:text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-slate-900">
+    </div>
+    <div class="lg:col-span-2 flex items-center gap-2">
+      <button type="submit" class="flex-1 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-medium rounded-lg transition-colors">
+        Filtrar
+      </button>
+      {% if category != 'all' or severity != 'all' or q or desde or hasta %}
+      <a href="/admin/logs" class="px-3 py-2 text-xs sm:text-sm text-slate-500 hover:text-slate-800 border border-slate-200 rounded-lg">Limpiar</a>
+      {% endif %}
+    </div>
+  </form>
+</div>
+
+<!-- Logs Table -->
+<div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden mb-6">
+  <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between text-xs text-slate-500">
+    <span>Mostrando <strong class="text-slate-800">{{ logs|length }}</strong> de <strong class="text-slate-800">{{ filtered_total }}</strong> evento(s)</span>
+    <span>Página {{ page }} de {{ total_pages }}</span>
+  </div>
+  <div class="overflow-x-auto">
+    <table class="w-full text-left text-xs text-slate-600">
+      <thead class="bg-slate-50 text-[11px] font-medium uppercase tracking-wider text-slate-500 border-b border-slate-100">
+        <tr>
+          <th class="py-3 px-3 whitespace-nowrap">Fecha / Hora</th>
+          <th class="py-3 px-3 whitespace-nowrap">Categoría</th>
+          <th class="py-3 px-3 whitespace-nowrap">Severidad</th>
+          <th class="py-3 px-3">Acción</th>
+          <th class="py-3 px-3">Actor</th>
+          <th class="py-3 px-3">Destino</th>
+          <th class="py-3 px-3 whitespace-nowrap">IP</th>
+          <th class="py-3 px-3">Ruta / Método</th>
+          <th class="py-3 px-3">Detalle</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-100">
+        {% if logs %}
+          {% for log in logs %}
+          <tr class="hover:bg-slate-50/70 transition-colors align-top">
+            <td class="py-3 px-3 font-mono text-[11px] text-slate-500 whitespace-nowrap">
+              {{ log.created_at.strftime('%d/%m/%Y %H:%M:%S') if log.created_at and log.created_at.strftime is defined else (log.created_at or '—') }}
+            </td>
+            <td class="py-3 px-3 whitespace-nowrap">
+              {% if log.category == 'mitigacion' %}
+                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-red-50 text-red-700 border border-red-200">Mitigación</span>
+              {% elif log.category == 'admin' %}
+                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-900 text-white">Admin</span>
+              {% elif log.category == 'cliente' %}
+                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Cliente</span>
+              {% else %}
+                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">Sistema</span>
+              {% endif %}
+            </td>
+            <td class="py-3 px-3 whitespace-nowrap">
+              {% if log.severity == 'danger' %}
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-red-100 text-red-800">Danger</span>
+              {% elif log.severity == 'warning' %}
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-100 text-amber-800">Warning</span>
+              {% elif log.severity == 'success' %}
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-100 text-emerald-800">Success</span>
+              {% else %}
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-slate-100 text-slate-600">Info</span>
+              {% endif %}
+            </td>
+            <td class="py-3 px-3 font-mono text-[11px] font-semibold text-slate-800 break-all max-w-[200px]">
+              {{ log.action }}
+            </td>
+            <td class="py-3 px-3">
+              <div class="font-medium text-slate-800">{{ log.actor_name or '—' }}</div>
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">{{ log.actor_type or 'system' }}{% if log.actor_id %} #{{ log.actor_id }}{% endif %}</div>
+            </td>
+            <td class="py-3 px-3 font-mono text-[11px] text-slate-600 max-w-[160px] break-all">
+              {{ log.target or '—' }}
+            </td>
+            <td class="py-3 px-3 font-mono text-[11px] text-slate-500 whitespace-nowrap">
+              {{ log.ip_address or '—' }}
+            </td>
+            <td class="py-3 px-3 font-mono text-[11px] text-slate-600 max-w-[180px] break-all">
+              {% if log.method %}
+                <span class="inline-block px-1.5 py-0.2 bg-slate-100 text-slate-700 rounded text-[10px] font-bold mr-1">{{ log.method }}</span>
+              {% endif %}
+              <span>{{ log.path or '—' }}</span>
+            </td>
+            <td class="py-3 px-3 text-slate-600 max-w-[260px] break-words">
+              {{ log.details or '—' }}
+            </td>
+          </tr>
+          {% endfor %}
+        {% else %}
+          <tr>
+            <td colspan="9" class="text-center py-12 text-slate-400 text-sm">
+              No se encontraron registros de auditoría con los filtros seleccionados.
+            </td>
+          </tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Pagination -->
+  {% if total_pages > 1 %}
+  <div class="px-4 py-3 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between text-xs">
+    <div>
+      {% if page > 1 %}
+        <a href="/admin/logs?category={{ category|urlencode }}&amp;severity={{ severity|urlencode }}&amp;q={{ q|urlencode }}&amp;desde={{ desde|urlencode }}&amp;hasta={{ hasta|urlencode }}&amp;page={{ page - 1 }}"
+           class="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-100 font-medium">
+          &larr; Anterior
+        </a>
+      {% endif %}
+    </div>
+    <span class="text-slate-500">Página {{ page }} de {{ total_pages }}</span>
+    <div>
+      {% if page < total_pages %}
+        <a href="/admin/logs?category={{ category|urlencode }}&amp;severity={{ severity|urlencode }}&amp;q={{ q|urlencode }}&amp;desde={{ desde|urlencode }}&amp;hasta={{ hasta|urlencode }}&amp;page={{ page + 1 }}"
+           class="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-100 font-medium">
+          Siguiente &rarr;
+        </a>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+{% if current_role == 'superadmin' %}
+<!-- MODAL: Depurar Logs Antiguos -->
+<div id="modal-prune-logs" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl shadow-xl max-w-md w-full overflow-hidden border border-slate-200">
+    <div class="p-5 border-b border-slate-100 flex items-center justify-between">
+      <h3 class="text-base font-bold text-slate-900">Depurar Registros Antiguos</h3>
+      <button type="button" id="btn-close-prune-logs" class="text-slate-400 hover:text-slate-600">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <form method="POST" action="/admin/logs/limpiar" class="p-5 space-y-4">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+      <p class="text-xs text-slate-600">
+        Por seguridad de auditoría, solo se permite purgar registros históricos con antigüedad superior a la ventana seleccionada. Esta acción queda registrada en el log.
+      </p>
+      <div>
+        <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">Eliminar registros con más de:</label>
+        <select name="days" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-slate-900 bg-white">
+          <option value="90" selected>90 días de antigüedad</option>
+          <option value="180">180 días de antigüedad</option>
+          <option value="30">30 días de antigüedad</option>
+        </select>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+        <button type="button" id="btn-cancel-prune-logs" class="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg">Cancelar</button>
+        <button type="submit" class="px-4 py-2 text-xs font-medium bg-red-600 text-white hover:bg-red-700 rounded-lg shadow-sm">Confirmar Depuración</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+<script>
+(function() {
+  var modal = document.getElementById('modal-prune-logs');
+  var openBtn = document.getElementById('btn-open-prune-logs');
+  var closeBtn = document.getElementById('btn-close-prune-logs');
+  var cancelBtn = document.getElementById('btn-cancel-prune-logs');
+
+  if (openBtn && modal) {
+    openBtn.addEventListener('click', function() { modal.classList.remove('hidden'); });
+  }
+  if (closeBtn && modal) {
+    closeBtn.addEventListener('click', function() { modal.classList.add('hidden'); });
+  }
+  if (cancelBtn && modal) {
+    cancelBtn.addEventListener('click', function() { modal.classList.add('hidden'); });
+  }
+  document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape' && modal) {
+      modal.classList.add('hidden');
+    }
+  });
+})();
+</script>
+{% endblock %}

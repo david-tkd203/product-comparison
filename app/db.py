@@ -1,8 +1,9 @@
 import os
 import json
+import time
 import mysql.connector
 from mysql.connector import pooling
-from flask import g, has_app_context
+from flask import g, has_app_context, current_app
 from werkzeug.security import generate_password_hash
 
 DB_CONFIG = {
@@ -15,6 +16,8 @@ DB_CONFIG = {
 }
 
 _connection_pool = None
+_direct_db_backoff_until = 0.0
+_direct_db_backoff_host = None
 
 def _get_pool():
     global _connection_pool
@@ -29,6 +32,38 @@ def _get_pool():
         except Exception:
             _connection_pool = None
     return _connection_pool
+
+def get_db_direct():
+    """Return a fresh DB connection independent of Flask's request-scoped g._database.
+    Uses a short failure backoff so non-critical audit/check calls fail fast if DB is down.
+    """
+    global _direct_db_backoff_until, _direct_db_backoff_host
+    host = DB_CONFIG.get('host')
+    now = time.monotonic()
+    if _direct_db_backoff_host == host and now < _direct_db_backoff_until:
+        raise ConnectionError("MySQL temporarily unavailable (backoff)")
+
+    if _connection_pool is not None:
+        try:
+            return _connection_pool.get_connection()
+        except Exception:
+            pass
+
+    try:
+        conn = mysql.connector.connect(connect_timeout=2, **DB_CONFIG)
+        _direct_db_backoff_until = 0.0
+        _direct_db_backoff_host = None
+        return conn
+    except Exception:
+        is_testing = False
+        try:
+            if has_app_context():
+                is_testing = bool(current_app.config.get('TESTING'))
+        except Exception:
+            pass
+        _direct_db_backoff_host = host
+        _direct_db_backoff_until = time.monotonic() + (30.0 if is_testing else 5.0)
+        raise
 
 def get_db():
     if has_app_context():
@@ -583,14 +618,62 @@ def init_db():
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
     ''')
 
+    _add_column_if_missing(cur, 'users', 'full_name', 'VARCHAR(150) DEFAULT NULL')
+    _add_column_if_missing(cur, 'users', 'email', 'VARCHAR(200) DEFAULT NULL')
+    _add_column_if_missing(cur, 'users', 'role', "VARCHAR(30) NOT NULL DEFAULT 'admin'")
+    _add_column_if_missing(cur, 'users', 'is_active', 'TINYINT(1) NOT NULL DEFAULT 1')
+    _add_column_if_missing(cur, 'users', 'last_login_at', 'TIMESTAMP NULL DEFAULT NULL')
+    _add_column_if_missing(cur, 'users', 'last_login_ip', 'VARCHAR(64) DEFAULT NULL')
+    _add_column_if_missing(cur, 'users', 'created_by', 'VARCHAR(50) DEFAULT NULL')
+
     admin_pass = os.environ.get('ADMIN_PASSWORD', 'admin123')
     cur.execute('SELECT COUNT(*) as cnt FROM users')
     if cur.fetchone()[0] == 0:
-        cur.execute('INSERT INTO users (username, password_hash) VALUES (%s, %s)',
-                    ['admin', generate_password_hash(admin_pass)])
+        cur.execute(
+            '''INSERT INTO users (username, password_hash, full_name, role, is_active, created_by)
+               VALUES (%s, %s, %s, 'superadmin', 1, 'system')''',
+            ['admin', generate_password_hash(admin_pass), 'Administrador Principal']
+        )
     else:
-        cur.execute('UPDATE users SET password_hash = %s WHERE username = %s',
-                    [generate_password_hash(admin_pass), 'admin'])
+        if os.environ.get('RESET_ADMIN_PASSWORD') == '1':
+            cur.execute(
+                'UPDATE users SET password_hash = %s WHERE username = %s',
+                [generate_password_hash(admin_pass), 'admin']
+            )
+        try:
+            cur.execute("SELECT COUNT(*) FROM users WHERE role = 'superadmin'")
+            if cur.fetchone()[0] == 0:
+                cur.execute(
+                    """UPDATE users
+                       SET role = 'superadmin'
+                       WHERE username = 'admin'
+                         AND (role IS NULL OR role = '' OR role = 'admin')"""
+                )
+        except Exception:
+            pass
+
+    cur.execute('''
+        CREATE TABLE IF NOT EXISTS audit_logs (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            category VARCHAR(30) NOT NULL,
+            severity VARCHAR(20) NOT NULL DEFAULT 'info',
+            action VARCHAR(100) NOT NULL,
+            actor_type VARCHAR(20) NOT NULL DEFAULT 'system',
+            actor_id INT DEFAULT NULL,
+            actor_name VARCHAR(150) DEFAULT NULL,
+            target VARCHAR(150) DEFAULT NULL,
+            ip_address VARCHAR(64) DEFAULT NULL,
+            user_agent VARCHAR(255) DEFAULT NULL,
+            method VARCHAR(10) DEFAULT NULL,
+            path VARCHAR(255) DEFAULT NULL,
+            details TEXT DEFAULT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_al_cat_created (category, created_at),
+            INDEX idx_al_sev_created (severity, created_at),
+            INDEX idx_al_actor (actor_type, actor_name),
+            INDEX idx_al_ip_action (ip_address, action, created_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    ''')
 
     cur.execute('''
         CREATE TABLE IF NOT EXISTS product_views (
