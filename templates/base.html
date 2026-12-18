@@ -171,7 +171,7 @@
         </div>
 
         <!-- 5. Marketing & Crecimiento (Dropdown) -->
-        {% set mkt_active = request.path.startswith('/admin/marketing') or request.path.startswith('/admin/comunicados') or request.path.startswith('/admin/premios') or request.path.startswith('/admin/cyber') or request.path.startswith('/admin/resenas') %}
+        {% set mkt_active = request.path.startswith('/admin/marketing') or request.path.startswith('/admin/comunicados') or request.path.startswith('/admin/premios') or request.path.startswith('/admin/cyber') or request.path.startswith('/admin/navidad') or request.path.startswith('/admin/resenas') %}
         <div class="relative nav-dropdown">
           <button type="button" onclick="toggleDropdown(this)" class="inline-flex items-center gap-1 px-2.5 lg:px-3 py-1.5 text-xs lg:text-sm font-medium rounded-lg transition-colors whitespace-nowrap {{ 'bg-slate-900 text-white font-semibold shadow-sm' if mkt_active else 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' }}">
             <span>Marketing</span>
@@ -201,6 +201,10 @@
                 <a href="/admin/cyber" class="flex items-center justify-between px-3.5 py-2 text-xs font-medium transition-colors {{ 'bg-slate-50 text-slate-900 font-semibold' if request.path == '/admin/cyber' else 'text-slate-600 hover:text-slate-900 hover:bg-slate-50' }}">
                   <span>Cyber / Analítica</span>
                   {% if request.path == '/admin/cyber' %}<span class="w-1.5 h-1.5 rounded-full bg-slate-900"></span>{% endif %}
+                </a>
+                <a href="/admin/navidad" class="flex items-center justify-between px-3.5 py-2 text-xs font-medium transition-colors {{ 'bg-slate-50 text-slate-900 font-semibold' if request.path.startswith('/admin/navidad') else 'text-slate-600 hover:text-slate-900 hover:bg-slate-50' }}">
+                  <span>Navidad / Ofertas</span>
+                  {% if request.path.startswith('/admin/navidad') %}<span class="w-1.5 h-1.5 rounded-full bg-slate-900"></span>{% endif %}
                 </a>
               </div>
             </div>
@@ -295,6 +299,9 @@
           </a>
           <a href="/admin/cyber" class="flex items-center justify-between px-3 py-2 text-sm font-medium rounded-lg {{ 'bg-slate-900 text-white font-semibold' if request.path == '/admin/cyber' else 'text-slate-700 hover:bg-slate-100' }}">
             <span>Cyber / Analítica</span>
+          </a>
+          <a href="/admin/navidad" class="flex items-center justify-between px-3 py-2 text-sm font-medium rounded-lg {{ 'bg-slate-900 text-white font-semibold' if request.path.startswith('/admin/navidad') else 'text-slate-700 hover:bg-slate-100' }}">
+            <span>Navidad / Ofertas</span>
           </a>
         </div>
       </div>

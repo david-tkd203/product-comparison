@@ -1,0 +1,434 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="mb-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+  <div>
+    <div class="flex flex-wrap items-center gap-3">
+      <h1 class="text-xl sm:text-2xl font-bold text-slate-900">Campaña Navideña & Ofertas de Temporada</h1>
+      {% if navidad_mode_active == '1' %}
+      <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#0b2820] text-[#eed995] border border-[#d4af37]/60 animate-pulse shadow-sm">
+        <span class="w-2 h-2 rounded-full bg-[#d4af37]"></span> MODO NAVIDEÑO ACTIVO
+      </span>
+      {% else %}
+      <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200">
+        <span class="w-2 h-2 rounded-full bg-slate-400"></span> Modo Navideño Inactivo
+      </span>
+      {% endif %}
+      {% if cyber_mode_active == '1' %}
+      <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+        Modo Cyber activo (se apagará al activar Navidad)
+      </span>
+      {% endif %}
+    </div>
+    <p class="text-sm text-slate-500 mt-1">Orquestación de campaña navideña de alta perfumería, efectos de temporada y descuentos masivos por segmento o marca.</p>
+  </div>
+
+  <div class="flex flex-wrap items-center gap-2">
+    <a href="/admin/cyber" class="px-3.5 py-2 bg-white text-slate-700 border border-slate-200 hover:border-slate-400 rounded-lg text-xs sm:text-sm font-medium transition-colors shadow-sm inline-flex items-center gap-1.5">
+      <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg>
+      Ir a Cyber / Analítica
+    </a>
+
+    <form method="POST" action="/admin/navidad/toggle-nieve">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+      {% if navidad_snow_enabled != '0' %}
+      <button type="submit" class="px-3.5 py-2 bg-emerald-50 text-emerald-900 border border-emerald-200 hover:bg-emerald-100 rounded-lg text-xs sm:text-sm font-semibold transition-colors shadow-sm inline-flex items-center gap-1.5">
+        <svg class="w-4 h-4 text-emerald-700" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M19.07 4.93L4.93 19.07"/></svg>
+        Efecto Nieve: ON
+      </button>
+      {% else %}
+      <button type="submit" class="px-3.5 py-2 bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200 rounded-lg text-xs sm:text-sm font-medium transition-colors shadow-sm inline-flex items-center gap-1.5">
+        <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M19.07 4.93L4.93 19.07"/></svg>
+        Efecto Nieve: OFF
+      </button>
+      {% endif %}
+    </form>
+
+    <form method="POST" action="/admin/navidad/toggle-modo">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+      {% if navidad_mode_active == '1' %}
+      <button type="submit" class="px-4 py-2 bg-slate-800 text-white rounded-lg text-xs sm:text-sm font-medium hover:bg-slate-700 transition-colors shadow-sm flex items-center gap-2">
+        <svg class="w-4 h-4 text-[#d4af37]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"/></svg>
+        Desactivar Modo Navideño
+      </button>
+      {% else %}
+      <button type="submit" class="px-4 py-2 bg-[#0b2820] text-[#eed995] border border-[#d4af37]/60 rounded-lg text-xs sm:text-sm font-bold hover:bg-[#123c30] transition-colors shadow-sm flex items-center gap-2">
+        <svg class="w-4 h-4 text-[#d4af37]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3l4.5 7h-2.5l3.5 6H6.5l3.5-6H7.5L12 3zm0 13v5m-3 0h6"/></svg>
+        Activar Modo Navideño
+      </button>
+      {% endif %}
+    </form>
+  </div>
+</div>
+
+<!-- KPI Summary Cards -->
+<div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-8">
+  <!-- Card 1: Productos en Promo Navidad -->
+  <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between">
+    <div>
+      <div class="flex items-center justify-between mb-1">
+        <p class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Productos en Promo Navidad</p>
+        <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-[#0b2820] text-[#eed995]">Navidad</span>
+      </div>
+      <p class="text-2xl font-bold text-[#0b2820] mt-2">{{ total_navidad_products }}</p>
+      <p class="text-[11px] text-slate-400 mt-0.5">Fragancias con descuento navideño</p>
+    </div>
+    <div class="mt-3 pt-3 border-t border-slate-100 text-[11px] font-medium {{ 'text-emerald-700' if total_navidad_products > 0 else 'text-slate-400' }}">
+      {{ 'Ofertas navideñas listas en tienda' if total_navidad_products > 0 else 'Sin productos en oferta navideña' }}
+    </div>
+  </div>
+
+  <!-- Card 2: Descuento Promedio -->
+  <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between">
+    <div>
+      <div class="flex items-center justify-between mb-1">
+        <p class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Descuento Promedio</p>
+        <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">% OFF</span>
+      </div>
+      <p class="text-2xl font-bold text-slate-900 mt-2">{{ avg_navidad_pct }}%</p>
+      <p class="text-[11px] text-slate-400 mt-0.5">Promedio sobre catálogo en Navidad</p>
+    </div>
+    <div class="mt-3 pt-3 border-t border-slate-100 text-[11px] text-slate-500 font-medium">
+      {{ "{:,}".format(total_views).replace(',', '.') }} vistas totales registradas
+    </div>
+  </div>
+
+  <!-- Card 3: Top Más Visto -->
+  <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between">
+    <div>
+      <div class="flex items-center justify-between mb-1">
+        <p class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Top Más Visto</p>
+        <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">Interés</span>
+      </div>
+      {% if top_viewed %}
+      <p class="text-sm font-bold text-slate-900 line-clamp-1 mt-1">{{ top_viewed.nombre }}</p>
+      <p class="text-xs text-slate-500">{{ top_viewed.linea }} · <span class="font-mono text-[11px]">{{ top_viewed.sku }}</span></p>
+      {% else %}
+      <p class="text-sm text-slate-400 mt-1 italic">Sin vistas aún</p>
+      {% endif %}
+    </div>
+    <div class="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between">
+      <span class="text-xs text-slate-500">Vistas registradas:</span>
+      <span class="text-base font-bold text-slate-900">{{ top_viewed.views_count if top_viewed else 0 }}</span>
+    </div>
+  </div>
+
+  <!-- Card 4: Top Más Vendido -->
+  <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between">
+    <div>
+      <div class="flex items-center justify-between mb-1">
+        <p class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Top Más Vendido</p>
+        <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700">Ventas</span>
+      </div>
+      {% if top_seller %}
+      <p class="text-sm font-bold text-slate-900 line-clamp-1 mt-1">{{ top_seller.nombre }}</p>
+      <p class="text-xs text-slate-500">{{ top_seller.linea }} · <span class="font-mono text-[11px]">{{ top_seller.sku }}</span></p>
+      {% else %}
+      <p class="text-sm text-slate-400 mt-1 italic">Sin órdenes aún</p>
+      {% endif %}
+    </div>
+    <div class="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between">
+      <span class="text-xs text-slate-500">Uds. vendidas:</span>
+      <span class="text-base font-bold text-emerald-700">{{ top_seller.units_sold if top_seller else 0 }} uds</span>
+    </div>
+  </div>
+</div>
+
+<!-- Orquestador de Campaña Navideña (Gestión Masiva de Ofertas) -->
+<div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden mb-8">
+  <div class="p-5 border-b border-[#d4af37]/30 bg-gradient-to-r from-[#071a14] via-[#0b2820] to-[#071a14] text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div>
+      <div class="flex items-center gap-2.5">
+        <svg class="w-5 h-5 text-[#d4af37] shrink-0" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3l4.5 7h-2.5l3.5 6H6.5l3.5-6H7.5L12 3zm0 13v5m-3 0h6"/></svg>
+        <h2 class="text-base font-bold text-[#f5e7bd] tracking-wide">Orquestador de Campaña Navideña</h2>
+      </div>
+      <p class="text-xs text-emerald-100/80 mt-0.5">Aplica descuentos navideños masivos a todo el catálogo, a los más vistos, a los más vendidos o a una casa específica.</p>
+    </div>
+    <div>
+      <form method="POST" action="/admin/navidad/limpiar-todo" onsubmit="return confirm('¿Estás seguro?\n\nEsta acción removerá todos los descuentos navideños del catálogo y desactivará el Modo Navideño en la tienda.');">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+        <button type="submit" class="px-3.5 py-2 bg-red-700/90 hover:bg-red-800 text-white rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 shadow-sm border border-red-500/40">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+          Limpiar y Apagar Navidad
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <div class="p-5 bg-slate-50/50">
+    <form method="POST" action="/admin/navidad/aplicar-masivo" class="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+
+      <div class="md:col-span-6">
+        <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
+          1. Seleccionar Objetivo de la Campaña
+        </label>
+        <select name="target" required class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0b2820] focus:border-[#0b2820]">
+          <option value="" disabled selected>Selecciona a qué productos aplicar...</option>
+          <optgroup label="Segmentos Rápidos">
+            <option value="all">Todo el catálogo activo con stock disponible</option>
+            <option value="top_views">Top 20 más vistos de la tienda</option>
+            <option value="top_sellers">Top 20 más vendidos de la tienda</option>
+          </optgroup>
+          <optgroup label="Por Casa / Marca (con stock)">
+            {% for b in brands %}
+            <option value="brand:{{ b.linea }}">Marca: {{ b.linea }} ({{ b.cnt }} perfumes con stock)</option>
+            {% endfor %}
+          </optgroup>
+        </select>
+      </div>
+
+      <div class="md:col-span-3">
+        <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
+          2. Porcentaje Navideño (% OFF)
+        </label>
+        <select name="descuento_pct" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0b2820] focus:border-[#0b2820]">
+          <option value="10">10% OFF</option>
+          <option value="15" selected>15% OFF (Recomendado)</option>
+          <option value="20">20% OFF</option>
+          <option value="25">25% OFF</option>
+          <option value="30">30% OFF</option>
+          <option value="35">35% OFF</option>
+          <option value="40">40% OFF</option>
+        </select>
+      </div>
+
+      <div class="md:col-span-3">
+        <button type="submit" class="w-full py-2 px-4 bg-[#0b2820] hover:bg-[#123c30] text-[#eed995] border border-[#d4af37]/50 rounded-lg text-sm font-semibold transition-colors flex items-center justify-center gap-2 shadow-sm">
+          <span>Aplicar Oferta Navideña</span>
+        </button>
+      </div>
+    </form>
+    <div class="mt-3 flex items-center gap-2 text-[11px] text-slate-500">
+      <svg class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+      <span>Los precios con descuento se redondean automáticamente al millar más cercano. Si un perfume tiene Cyber y Navidad activos, se aplica automáticamente el mayor descuento (y en empate prevalece el modo global activo).</span>
+    </div>
+  </div>
+</div>
+
+<!-- Ranking de Más Vistos (Top 50) -->
+<div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden mb-8">
+  <div class="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+    <div>
+      <h2 class="text-base font-semibold text-slate-900">Ranking de Productos Más Vistos (Top 50 Interés)</h2>
+      <p class="text-xs text-slate-500">Activa descuentos navideños puntuales sobre las fragancias con mayor interés orgánico.</p>
+    </div>
+    <span class="text-xs text-slate-500 font-medium">{{ most_viewed|length }} productos registrados</span>
+  </div>
+
+  <div class="overflow-x-auto">
+    <table class="w-full text-left text-sm text-slate-600">
+      <thead class="bg-slate-50 text-[11px] font-medium uppercase tracking-wider text-slate-500 border-b border-slate-100">
+        <tr>
+          <th class="py-3 px-4">#</th>
+          <th class="py-3 px-4">Perfume</th>
+          <th class="py-3 px-4">Casa / Marca</th>
+          <th class="py-3 px-4 text-center">Stock</th>
+          <th class="py-3 px-4">Precio Venta</th>
+          <th class="py-3 px-4 text-center">Total Vistas</th>
+          <th class="py-3 px-4 text-center">Estado Navidad</th>
+          <th class="py-3 px-4 text-right">Acción Rápida</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-100">
+        {% if most_viewed %}
+          {% for p in most_viewed %}
+          <tr class="hover:bg-slate-50/70 transition-colors">
+            <td class="py-3 px-4 text-xs font-bold text-slate-400">{{ loop.index }}</td>
+            <td class="py-3 px-4">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded border border-slate-200 bg-slate-50 flex items-center justify-center overflow-hidden shrink-0">
+                  {% if p.imagen %}
+                    <img src="{{ p.imagen }}" alt="{{ p.nombre }}" class="w-full h-full object-contain p-1">
+                  {% else %}
+                    <span class="text-[9px] text-slate-400 font-serif">Siyash</span>
+                  {% endif %}
+                </div>
+                <div>
+                  <a href="/producto/{{ p.sku }}" target="_blank" class="font-medium text-slate-900 hover:text-indigo-600 line-clamp-1 text-sm">
+                    {{ p.nombre }}
+                  </a>
+                  <span class="font-mono text-[10px] text-slate-400">{{ p.sku }}</span>
+                </div>
+              </div>
+            </td>
+            <td class="py-3 px-4 text-xs font-semibold text-slate-700">{{ p.linea }}</td>
+            <td class="py-3 px-4 text-center">
+              {% if p.stock and p.stock > 0 %}
+                <span class="inline-flex px-2 py-0.5 rounded text-xs font-medium bg-emerald-50 text-emerald-700">
+                  {{ p.stock }} uds
+                </span>
+              {% else %}
+                <span class="inline-flex px-2 py-0.5 rounded text-xs font-medium bg-red-50 text-red-600">
+                  Agotado
+                </span>
+              {% endif %}
+            </td>
+            <td class="py-3 px-4 text-xs font-semibold text-slate-900">
+              ${{ "{:,}".format(p.precio_venta or 0).replace(',', '.') }}
+            </td>
+            <td class="py-3 px-4 text-center">
+              <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-800">
+                {{ "{:,}".format(p.views_count).replace(',', '.') }}
+              </span>
+            </td>
+            <td class="py-3 px-4 text-center">
+              {% if p.en_navidad and p.descuento_navidad_pct > 0 %}
+                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#0b2820] text-[#eed995] border border-[#d4af37]/60">
+                  NAVIDAD -{{ p.descuento_navidad_pct }}%
+                </span>
+              {% else %}
+                <span class="text-xs text-slate-400">Estándar</span>
+              {% endif %}
+              {% if p.en_cyber and p.descuento_cyber_pct > 0 %}
+                <span class="block text-[10px] text-amber-700 font-medium mt-0.5">Cyber -{{ p.descuento_cyber_pct }}%</span>
+              {% endif %}
+            </td>
+            <td class="py-3 px-4 text-right">
+              <form method="POST" action="/admin/navidad/producto/{{ p.sku }}" class="inline-flex items-center gap-1.5">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                {% if p.en_navidad and p.descuento_navidad_pct > 0 %}
+                  <input type="hidden" name="en_navidad" value="0"/>
+                  <button type="submit" class="px-2.5 py-1 text-xs font-medium rounded border border-red-200 text-red-600 hover:bg-red-50 transition-colors">
+                    Quitar
+                  </button>
+                {% else %}
+                  <input type="hidden" name="en_navidad" value="1"/>
+                  <select name="descuento_pct" class="text-xs border border-slate-200 rounded px-1.5 py-1 bg-white">
+                    <option value="10">10%</option>
+                    <option value="15" selected>15%</option>
+                    <option value="20">20%</option>
+                    <option value="25">25%</option>
+                    <option value="30">30%</option>
+                  </select>
+                  <button type="submit" class="px-2.5 py-1 text-xs font-medium rounded bg-[#0b2820] text-[#eed995] border border-[#d4af37]/50 hover:bg-[#123c30] transition-colors">
+                    Activar
+                  </button>
+                {% endif %}
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        {% else %}
+          <tr>
+            <td colspan="8" class="text-center py-10 text-slate-400 text-sm">
+              Aún no se registran visitas a fichas de productos. A medida que los clientes naveguen la tienda, aparecerán aquí.
+            </td>
+          </tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Ranking de Más Vendidos (Top 20) -->
+<div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden mb-8">
+  <div class="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+    <div>
+      <h2 class="text-base font-semibold text-slate-900">Ranking de Más Vendidos (Top 20 Ventas Históricas)</h2>
+      <p class="text-xs text-slate-500">Destaca tus perfumes favoritos de la comunidad durante la temporada navideña.</p>
+    </div>
+    <span class="text-xs text-slate-500 font-medium">Top 20 Productos</span>
+  </div>
+
+  <div class="overflow-x-auto">
+    <table class="w-full text-left text-sm text-slate-600">
+      <thead class="bg-slate-50 text-[11px] font-medium uppercase tracking-wider text-slate-500 border-b border-slate-100">
+        <tr>
+          <th class="py-3 px-4">#</th>
+          <th class="py-3 px-4">Perfume</th>
+          <th class="py-3 px-4">Marca</th>
+          <th class="py-3 px-4 text-center">Uds. Vendidas</th>
+          <th class="py-3 px-4">Ingresos Totales</th>
+          <th class="py-3 px-4 text-center">Stock Actual</th>
+          <th class="py-3 px-4 text-center">Estado Navidad</th>
+          <th class="py-3 px-4 text-right">Acción Rápida</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-100">
+        {% if top_sellers %}
+          {% for s in top_sellers %}
+          <tr class="hover:bg-slate-50/70 transition-colors">
+            <td class="py-3 px-4 text-xs font-bold text-slate-400">{{ loop.index }}</td>
+            <td class="py-3 px-4">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded border border-slate-200 bg-slate-50 flex items-center justify-center overflow-hidden shrink-0">
+                  {% if s.imagen %}
+                    <img src="{{ s.imagen }}" alt="{{ s.nombre }}" class="w-full h-full object-contain p-1">
+                  {% else %}
+                    <span class="text-[9px] text-slate-400 font-serif">Siyash</span>
+                  {% endif %}
+                </div>
+                <div>
+                  <a href="/producto/{{ s.sku }}" target="_blank" class="font-medium text-slate-900 hover:text-indigo-600 line-clamp-1 text-sm">
+                    {{ s.nombre }}
+                  </a>
+                  <span class="font-mono text-[10px] text-slate-400">{{ s.sku }}</span>
+                </div>
+              </div>
+            </td>
+            <td class="py-3 px-4 text-xs font-semibold text-slate-700">{{ s.linea }}</td>
+            <td class="py-3 px-4 text-center">
+              <span class="inline-flex px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-100">
+                {{ s.units_sold }} uds
+              </span>
+            </td>
+            <td class="py-3 px-4 text-xs font-bold text-slate-900">
+              ${{ "{:,}".format(s.revenue).replace(',', '.') }}
+            </td>
+            <td class="py-3 px-4 text-center">
+              {% if s.stock and s.stock > 0 %}
+                <span class="text-xs text-slate-800 font-medium">{{ s.stock }} uds</span>
+              {% else %}
+                <span class="text-xs text-red-600 font-medium">0 uds</span>
+              {% endif %}
+            </td>
+            <td class="py-3 px-4 text-center">
+              {% if s.en_navidad and s.descuento_navidad_pct > 0 %}
+                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#0b2820] text-[#eed995] border border-[#d4af37]/60">
+                  NAVIDAD -{{ s.descuento_navidad_pct }}%
+                </span>
+              {% else %}
+                <span class="text-xs text-slate-400">Estándar</span>
+              {% endif %}
+              {% if s.en_cyber and s.descuento_cyber_pct > 0 %}
+                <span class="block text-[10px] text-amber-700 font-medium mt-0.5">Cyber -{{ s.descuento_cyber_pct }}%</span>
+              {% endif %}
+            </td>
+            <td class="py-3 px-4 text-right">
+              <form method="POST" action="/admin/navidad/producto/{{ s.sku }}" class="inline-flex items-center gap-1.5">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                {% if s.en_navidad and s.descuento_navidad_pct > 0 %}
+                  <input type="hidden" name="en_navidad" value="0"/>
+                  <button type="submit" class="px-2.5 py-1 text-xs font-medium rounded border border-red-200 text-red-600 hover:bg-red-50 transition-colors">
+                    Quitar
+                  </button>
+                {% else %}
+                  <input type="hidden" name="en_navidad" value="1"/>
+                  <select name="descuento_pct" class="text-xs border border-slate-200 rounded px-1.5 py-1 bg-white">
+                    <option value="10">10%</option>
+                    <option value="15" selected>15%</option>
+                    <option value="20">20%</option>
+                    <option value="25">25%</option>
+                    <option value="30">30%</option>
+                  </select>
+                  <button type="submit" class="px-2.5 py-1 text-xs font-medium rounded bg-[#0b2820] text-[#eed995] border border-[#d4af37]/50 hover:bg-[#123c30] transition-colors">
+                    Activar
+                  </button>
+                {% endif %}
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        {% else %}
+          <tr>
+            <td colspan="8" class="text-center py-10 text-slate-400 text-sm">
+              No hay ventas registradas aún para calcular los más vendidos.
+            </td>
+          </tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

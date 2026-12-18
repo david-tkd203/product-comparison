@@ -52,6 +52,7 @@ def _tienda_sql():
     return '''SELECT p.sku, p.ean, p.nombre, p.linea, p.genero, p.formato, p.aroma_family, p.stock,
                      p.precio_mayorista, p.precio_venta, p.imagen, p.aromas,
                      p.en_cyber, p.descuento_cyber_pct,
+                     p.en_navidad, p.descuento_navidad_pct,
                      COALESCE(p.views_count, 0) AS views_count,
                      COALESCE(p.sales_count, 0) AS sales_count,
                      COALESCE(p.popularity_score, 0) AS popularity_score
@@ -59,7 +60,50 @@ def _tienda_sql():
               WHERE p.is_active = 1 AND p.stock > 0'''
 
 
+def _apply_product_promo(p, prefer_navidad=False):
+    cyber_pct = int(p.get('descuento_cyber_pct') or 0) if p.get('en_cyber') else 0
+    navidad_pct = int(p.get('descuento_navidad_pct') or 0) if p.get('en_navidad') else 0
+    cyber_pct = max(0, cyber_pct)
+    navidad_pct = max(0, navidad_pct)
+
+    winner = None
+    pct = 0
+    if cyber_pct > 0 and navidad_pct > 0:
+        if navidad_pct > cyber_pct:
+            winner, pct = 'navidad', navidad_pct
+        elif cyber_pct > navidad_pct:
+            winner, pct = 'cyber', cyber_pct
+        else:
+            winner = 'navidad' if prefer_navidad else 'cyber'
+            pct = navidad_pct
+    elif navidad_pct > 0:
+        winner, pct = 'navidad', navidad_pct
+    elif cyber_pct > 0:
+        winner, pct = 'cyber', cyber_pct
+
+    precio_orig = int(p.get('precio_venta') or 0)
+    if winner and pct > 0 and precio_orig > 0:
+        precio_promo = int(round((precio_orig * (100 - pct) / 100.0) / 1000) * 1000)
+        p['precio_original'] = precio_orig
+        p['precio_venta'] = precio_promo
+        p['promo_type'] = winner
+        p['promo_pct'] = pct
+    else:
+        p['promo_type'] = None
+        p['promo_pct'] = 0
+    return p
+
+
+def _is_navidad_mode_active():
+    try:
+        settings_map = inject_settings_data().get('settings') or {}
+        return str(settings_map.get('navidad_mode_active') or '0') == '1'
+    except Exception:
+        return False
+
+
 def _enrich_products(products):
+    prefer_navidad = _is_navidad_mode_active()
     for p in products:
         p['genero_norm'] = _norm_genero(p.get('genero'))
         p['notas'] = {}
@@ -73,13 +117,7 @@ def _enrich_products(products):
             familias = [p['aroma_family']]
         p['familias'] = familias
 
-        # Cyber Day pricing calculation
-        if p.get('en_cyber') == 1 and (p.get('descuento_cyber_pct') or 0) > 0:
-            precio_orig = p.get('precio_venta') or 0
-            pct = int(p.get('descuento_cyber_pct') or 0)
-            precio_cyber = int(round((precio_orig * (100 - pct)) / 1000) * 1000)
-            p['precio_original'] = precio_orig
-            p['precio_venta'] = precio_cyber
+        _apply_product_promo(p, prefer_navidad=prefer_navidad)
     return products
 
 
@@ -376,7 +414,8 @@ def tienda_producto(sku):
     # Search for product in catalog (case-insensitive)
     cur.execute('''SELECT p.sku, p.ean, p.nombre, p.linea, p.genero, p.formato, p.aroma_family, p.stock,
                           p.precio_mayorista, p.precio_venta, p.imagen, p.aromas, p.is_active,
-                          p.en_cyber, p.descuento_cyber_pct
+                          p.en_cyber, p.descuento_cyber_pct,
+                          p.en_navidad, p.descuento_navidad_pct
                    FROM products p
                    WHERE LOWER(p.sku) = LOWER(%s)
                    LIMIT 1''', [clean_sku])
@@ -459,6 +498,7 @@ def api_search():
     sql = """
         SELECT p.sku, p.ean, p.nombre, p.linea, p.formato, p.genero, p.aroma_family,
                p.precio_venta, p.imagen, p.en_cyber, p.descuento_cyber_pct,
+               p.en_navidad, p.descuento_navidad_pct,
                (
                  CASE 
                    WHEN LOWER(p.sku) = LOWER(%s) OR p.ean = %s THEN 100
@@ -489,11 +529,9 @@ def api_search():
     ])
     direct_results = cur.fetchall()
 
+    prefer_navidad = _is_navidad_mode_active()
     for r in direct_results:
-        if r.get('en_cyber') == 1 and (r.get('descuento_cyber_pct') or 0) > 0:
-            pct = int(r['descuento_cyber_pct'])
-            r['precio_original'] = r['precio_venta']
-            r['precio_venta'] = int(round((r['precio_venta'] * (100 - pct)) / 1000) * 1000)
+        _apply_product_promo(r, prefer_navidad=prefer_navidad)
 
     # Recomendaciones reactivas de fragancias similares (misma marca o misma familia olfativa)
     similar_results = []
@@ -522,7 +560,8 @@ def api_search():
         if or_conds:
             similar_sql = f"""
                 SELECT p.sku, p.ean, p.nombre, p.linea, p.formato, p.genero, p.aroma_family,
-                       p.precio_venta, p.imagen, p.en_cyber, p.descuento_cyber_pct
+                       p.precio_venta, p.imagen, p.en_cyber, p.descuento_cyber_pct,
+                       p.en_navidad, p.descuento_navidad_pct
                 FROM products p
                 WHERE p.is_active = 1 AND p.stock > 0
                   AND {' AND '.join(similar_conds)}
@@ -534,10 +573,7 @@ def api_search():
             similar_results = cur.fetchall()
 
             for sr in similar_results:
-                if sr.get('en_cyber') == 1 and (sr.get('descuento_cyber_pct') or 0) > 0:
-                    pct = int(sr['descuento_cyber_pct'])
-                    sr['precio_original'] = sr['precio_venta']
-                    sr['precio_venta'] = int(round((sr['precio_venta'] * (100 - pct)) / 1000) * 1000)
+                _apply_product_promo(sr, prefer_navidad=prefer_navidad)
 
     return jsonify({
         'ok': True,
@@ -642,6 +678,7 @@ def api_pedido():
     if not isinstance(items, list) or not items:
         return jsonify({'ok': False, 'error': 'El carrito está vacío'}), 400
 
+    prefer_navidad = _is_navidad_mode_active()
     db = get_db()
     autocommit = db.autocommit
     db.autocommit = False
@@ -661,7 +698,9 @@ def api_pedido():
         final_items = []
         errors = []
         for sku, qty in aggregated_items.items():
-            cur.execute('''SELECT sku, nombre, linea, stock, precio_venta, en_cyber, descuento_cyber_pct
+            cur.execute('''SELECT sku, nombre, linea, stock, precio_venta,
+                                  en_cyber, descuento_cyber_pct,
+                                  en_navidad, descuento_navidad_pct
                            FROM products
                            WHERE sku = %s AND is_active = 1 AND stock > 0''',
                         [sku])
@@ -672,10 +711,8 @@ def api_pedido():
             if int(row['stock']) < qty:
                 errors.append(f"{row['nombre']}: quedan {row['stock']} unidades")
                 continue
+            _apply_product_promo(row, prefer_navidad=prefer_navidad)
             unit_price = int(row['precio_venta'])
-            if row.get('en_cyber') == 1 and (row.get('descuento_cyber_pct') or 0) > 0:
-                pct = int(row['descuento_cyber_pct'])
-                unit_price = int(round((unit_price * (100 - pct)) / 1000) * 1000)
             final_items.append({'sku': row['sku'], 'nombre': row['nombre'],
                                 'linea': row['linea'], 'precio': unit_price,
                                 'qty': qty})

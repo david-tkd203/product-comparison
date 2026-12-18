@@ -210,11 +210,17 @@ def init_db():
     _add_column_if_missing(cur, 'products', 'shopify_synced_at', 'DATETIME DEFAULT NULL')
     _add_column_if_missing(cur, 'products', 'en_cyber', 'TINYINT(1) NOT NULL DEFAULT 0')
     _add_column_if_missing(cur, 'products', 'descuento_cyber_pct', 'INT NOT NULL DEFAULT 0')
+    _add_column_if_missing(cur, 'products', 'en_navidad', 'TINYINT(1) NOT NULL DEFAULT 0')
+    _add_column_if_missing(cur, 'products', 'descuento_navidad_pct', 'INT NOT NULL DEFAULT 0')
     _add_column_if_missing(cur, 'products', 'views_count', 'INT NOT NULL DEFAULT 0')
     _add_column_if_missing(cur, 'products', 'sales_count', 'INT NOT NULL DEFAULT 0')
     _add_column_if_missing(cur, 'products', 'popularity_score', 'INT NOT NULL DEFAULT 0')
     try:
         cur.execute('ALTER TABLE products ADD INDEX idx_cyber (en_cyber)')
+    except Exception:
+        pass
+    try:
+        cur.execute('ALTER TABLE products ADD INDEX idx_navidad (en_navidad)')
     except Exception:
         pass
     try:
@@ -614,6 +620,9 @@ def init_db():
         cur.execute("SELECT COUNT(*) FROM settings WHERE setting_key = 'incluir_envio_en_precio'")
         if cur.fetchone()[0] == 0:
             cur.execute("INSERT INTO settings (setting_key, setting_value) VALUES ('incluir_envio_en_precio', '0')")
+
+        cur.execute("INSERT IGNORE INTO settings (setting_key, setting_value) VALUES ('navidad_mode_active', '0')")
+        cur.execute("INSERT IGNORE INTO settings (setting_key, setting_value) VALUES ('navidad_snow_enabled', '1')")
     except Exception:
         pass
 

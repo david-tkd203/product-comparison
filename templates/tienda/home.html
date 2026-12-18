@@ -13,7 +13,29 @@
   <div class="absolute inset-0 bg-gradient-to-t from-brand-black via-transparent to-transparent opacity-80"></div>
 
   <div class="relative z-10 text-center px-4 max-w-4xl mx-auto fade-up">
+    {% if settings and settings.navidad_mode_active == '1' %}
+    <div class="relative inline-flex flex-col items-center mb-5">
+      <div class="w-24 h-24 rounded-full bg-[#d4af37]/15 blur-2xl absolute -top-2 pointer-events-none" aria-hidden="true"></div>
+      <svg id="siyash-hero-christmas-tree" class="w-14 h-16 sm:w-16 sm:h-20 relative drop-shadow-[0_0_16px_rgba(212,175,55,0.45)]" viewBox="0 0 80 92" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <path class="siyash-star-twinkle" d="M40 4L42.3 11.2L49.5 13.5L42.3 15.8L40 23L37.7 15.8L30.5 13.5L37.7 11.2L40 4Z" fill="#e8d28e"/>
+        <path d="M40 21L56 41H24L40 21Z" fill="#0b2820" fill-opacity="0.72" stroke="#d4af37" stroke-width="1.35" stroke-linejoin="round"/>
+        <path d="M40 34L62 58H18L40 34Z" fill="#071a14" fill-opacity="0.78" stroke="#d4af37" stroke-width="1.35" stroke-linejoin="round"/>
+        <path d="M40 49L68 75H12L40 49Z" fill="#071a14" fill-opacity="0.88" stroke="#e8d28e" stroke-width="1.35" stroke-linejoin="round"/>
+        <line x1="40" y1="75" x2="40" y2="85" stroke="#d4af37" stroke-width="1.6" stroke-linecap="round"/>
+        <line x1="28" y1="85" x2="52" y2="85" stroke="#e8d28e" stroke-width="1.1" stroke-linecap="round" opacity="0.85"/>
+        <circle cx="36" cy="47" r="1.5" fill="#e8d28e"/>
+        <circle cx="46" cy="61" r="1.5" fill="#e8d28e"/>
+        <circle cx="32" cy="67" r="1.4" fill="#d4af37"/>
+      </svg>
+    </div>
+    <div class="flex items-center justify-center gap-3 mb-4">
+      <span class="w-8 h-px bg-[#d4af37]/60"></span>
+      <p class="text-[#e8d28e] text-[10px] sm:text-xs tracking-widest2 uppercase font-medium">EDICIÓN ESPECIAL · NAVIDAD SIYASH</p>
+      <span class="w-8 h-px bg-[#d4af37]/60"></span>
+    </div>
+    {% else %}
     <p class="text-brand-200 text-[10px] sm:text-xs tracking-widest2 uppercase mb-4">Alta Perfumería en Chile</p>
+    {% endif %}
     <h1 class="font-serif text-4xl sm:text-6xl md:text-7xl text-brand-white leading-tight mb-6 drop-shadow-lg">
       La Esencia de la <br class="hidden sm:block"><span class="italic">Exclusividad</span>
     </h1>

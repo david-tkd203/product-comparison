@@ -58,11 +58,26 @@
       </div>
 
       <div class="border-y border-brand-100 py-6 mb-8">
-        {% if p.get('en_cyber') and p.get('descuento_cyber_pct', 0) > 0 and p.get('precio_original') %}
+        {% set _promo_type = p.get('promo_type') %}
+        {% set _promo_pct = p.get('promo_pct') or 0 %}
+        {% if not _promo_type %}
+          {% if p.get('en_navidad') and (p.get('descuento_navidad_pct') or 0) > 0 %}
+            {% set _promo_type = 'navidad' %}
+            {% set _promo_pct = p.get('descuento_navidad_pct') %}
+          {% elif p.get('en_cyber') and (p.get('descuento_cyber_pct') or 0) > 0 %}
+            {% set _promo_type = 'cyber' %}
+            {% set _promo_pct = p.get('descuento_cyber_pct') %}
+          {% endif %}
+        {% endif %}
+        {% if _promo_type and _promo_pct > 0 and p.get('precio_original') and p['precio_original'] > p['precio_venta'] %}
         <div class="flex items-baseline gap-4 flex-wrap">
           <span class="text-xl sm:text-2xl text-brand-400 line-through font-serif">{{ precio_clp(p['precio_original']) }}</span>
           <span class="font-serif text-4xl sm:text-5xl text-brand-black">{{ precio_clp(p['precio_venta']) }}</span>
-          <span class="bg-black text-amber-400 border border-amber-400/50 text-xs font-bold tracking-widest uppercase px-2.5 py-1 shadow-sm">CYBER -{{ p['descuento_cyber_pct'] }}%</span>
+          {% if _promo_type == 'navidad' %}
+          <span class="bg-[#0b261d] text-[#eed995] border border-[#d4af37]/60 text-xs font-bold tracking-widest uppercase px-2.5 py-1 shadow-sm">NAVIDAD -{{ _promo_pct }}%</span>
+          {% else %}
+          <span class="bg-black text-amber-400 border border-amber-400/50 text-xs font-bold tracking-widest uppercase px-2.5 py-1 shadow-sm">CYBER -{{ _promo_pct }}%</span>
+          {% endif %}
         </div>
         {% else %}
         <span class="font-serif text-4xl sm:text-5xl text-brand-black">{{ precio_clp(p['precio_venta']) }}</span>
