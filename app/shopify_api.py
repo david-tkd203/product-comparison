@@ -1171,6 +1171,27 @@ def ingest_shopify_order(cur, payload, send_email=False, decrement_stock=None):
     return order_id, True, email_context
 
 
+def get_shopify_granted_scopes(shop, token, timeout=8):
+    """Consulta los scopes efectivamente otorgados al token actual en Shopify."""
+    if not shop or not token:
+        return []
+    shop_clean = shop.replace('https://', '').replace('http://', '').strip('/')
+    url = f"https://{shop_clean}/admin/oauth/access_scopes.json"
+    headers = {
+        "X-Shopify-Access-Token": token,
+        "Accept": "application/json",
+        "User-Agent": "Siyash-Perfumeria/1.0"
+    }
+    req = urllib.request.Request(url, headers=headers, method='GET')
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode('utf-8'))
+            return [s.get('handle') for s in (data.get('access_scopes') or []) if s.get('handle')]
+    except Exception as e:
+        logger.warning(f"No se pudieron consultar access_scopes en Shopify: {e}")
+        return []
+
+
 def sync_shopify_paid_orders(db=None):
     """
     Consulta pedidos pagados en Shopify Admin API y los ingesta de forma idempotente en Siyash
@@ -1200,14 +1221,29 @@ def sync_shopify_paid_orders(db=None):
         )
         if not ok:
             if status_code in (401, 403):
+                scopes = get_shopify_granted_scopes(shop, token)
+                scopes_str = ', '.join(scopes) if scopes else 'no disponibles'
+                err_text = str(err or '').strip()
+                if 'read_orders' in scopes:
+                    hint = (
+                        "El token SÍ tiene 'read_orders', pero Shopify bloquea leer datos de pedidos "
+                        "(habitualmente por aprobación de Protected Customer Data en el Dev Dashboard / Partners de Shopify)."
+                    )
+                else:
+                    hint = (
+                        "Falta el scope 'read_orders' en el token activo "
+                        "(verifica que 'read_orders' esté habilitado en la configuración de la App en Shopify y vuelve a autorizar desde Inventario)."
+                    )
                 return {
                     'ok': False,
                     'error': (
-                        f"Sin permiso para leer pedidos en Shopify (HTTP {status_code}). "
-                        "Falta el scope 'read_orders': vuelve a autorizar la App Shopify desde Inventario."
+                        f"Sin permiso para leer pedidos en Shopify (HTTP {status_code}). {hint} "
+                        f"Detalle Shopify: {err_text or 'sin detalle'} | Scopes activos: [{scopes_str}]"
                     ),
                     'needs_reauth': True,
-                    'status_code': status_code
+                    'status_code': status_code,
+                    'granted_scopes': scopes,
+                    'shopify_error': err_text
                 }
             return {
                 'ok': False,

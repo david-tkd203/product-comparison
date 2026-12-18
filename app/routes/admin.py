@@ -34,19 +34,23 @@ def admin_redirect():
             with urllib.request.urlopen(req) as resp:
                 res_data = json.loads(resp.read().decode())
                 token = res_data.get('access_token')
+                granted_scope = res_data.get('scope', '')
                 if token:
                     db = get_db()
                     set_setting(db, 'shopify_access_token', token)
                     set_setting(db, 'shopify_shop', shop)
+                    if granted_scope:
+                        set_setting(db, 'shopify_granted_scopes', granted_scope)
                     try:
                         from ..shopify_api import register_shopify_order_paid_webhook
                         wh_res = register_shopify_order_paid_webhook(shop=shop, access_token=token, db=db)
+                        scope_info = f" Scopes: [{granted_scope}]." if granted_scope else ""
                         if wh_res.get('ok'):
-                            flash('¡Shopify conectado exitosamente! Token guardado y webhook de pedidos pagados activo.', 'success')
+                            flash(f'¡Shopify conectado exitosamente! Token guardado y webhook de pedidos pagados activo.{scope_info}', 'success')
                         else:
-                            flash(f"¡Shopify conectado exitosamente! Token guardado (aviso webhook: {wh_res.get('error', 'requiere permiso read_orders')}).", 'success')
+                            flash(f"¡Shopify conectado! Token guardado.{scope_info} Aviso webhook: {wh_res.get('error', 'requiere permiso read_orders')}", 'success')
                     except Exception:
-                        flash('¡Shopify conectado exitosamente! Token de acceso guardado.', 'success')
+                        flash(f'¡Shopify conectado exitosamente! Token de acceso guardado. Scopes: [{granted_scope}]', 'success')
         except Exception as e:
             flash(f'Error al conectar con Shopify: {e}', 'error')
 
