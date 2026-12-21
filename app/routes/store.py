@@ -137,6 +137,8 @@ def clear_settings_cache():
     _SETTINGS_CACHE = None
     _SETTINGS_CACHE_TIME = 0
 
+_SENSITIVE_SETTINGS_KEYS = {'smtp_password', 'shopify_access_token', 'shopify_client_secret'}
+
 def inject_settings_data():
     global _SETTINGS_CACHE, _SETTINGS_CACHE_TIME
     now = time.time()
@@ -147,7 +149,11 @@ def inject_settings_data():
         cur = db.cursor(dictionary=True)
         cur.execute("SELECT setting_key, setting_value FROM settings")
         rows = cur.fetchall()
-        _SETTINGS_CACHE = {r['setting_key']: r['setting_value'] for r in rows}
+        _SETTINGS_CACHE = {
+            r['setting_key']: r['setting_value']
+            for r in rows
+            if r.get('setting_key') not in _SENSITIVE_SETTINGS_KEYS
+        }
         _SETTINGS_CACHE_TIME = now
         return dict(settings=_SETTINGS_CACHE)
     except Exception:

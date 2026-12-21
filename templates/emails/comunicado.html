@@ -157,11 +157,13 @@
                         <div style="font-family:'Jost', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:24px;font-weight:500;line-height:30px;text-align:center;color:#000000;"><span class="brand-serif" style="font-family: 'Cormorant Garamond', Garamond, 'Hoefler Text', 'Times New Roman', Georgia, serif;">{{ titulo_comunicado if titulo_comunicado else 'Información Importante' }}</span></div>
                       </td>
                     </tr>
+                    {% if subtitulo %}
                     <tr>
                       <td align="center" style="font-size:0px;padding:10px 25px;padding-top:4px;word-break:break-word;">
                         <div style="font-family:'Jost', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:13px;line-height:20px;text-align:center;color:#797979;">{{ subtitulo }}</div>
                       </td>
                     </tr>
+                    {% endif %}
                   </tbody>
                 </table>
               </div>
@@ -190,7 +192,7 @@
                     </tr>
                     <tr>
                       <td align="left" class="comunicado-body" style="font-size:0px;padding:10px 25px;word-break:break-word;">
-                        <div style="font-family:'Jost', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:13px;line-height:22px;text-align:left;color:#5f5f5f;">{% if cuerpo_comunicado %} {{ cuerpo_comunicado | safe }} {% else %} Te informamos sobre las últimas novedades y actualizaciones operativas de Siyash Perfumería. Nuestro compromiso es brindarte la mejor experiencia en perfumería fina, con atención personalizada y despachos garantizados en todo el país. {% endif %}</div>
+                        <div style="font-family:'Jost', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:13px;line-height:22px;text-align:left;color:#5f5f5f;">{% if cuerpo_comunicado %}{{ cuerpo_comunicado }}{% else %}Te informamos sobre las últimas novedades y actualizaciones operativas de Siyash Perfumería. Nuestro compromiso es brindarte la mejor experiencia en perfumería fina, con atención personalizada y despachos garantizados en todo el país.{% endif %}</div>
                       </td>
                     </tr>
                   </tbody>
@@ -204,6 +206,7 @@
     </div>
     <!--[if mso | IE]></td></tr></table><![endif]-->
     <!-- Optional CTA Button -->
+    {% if cta_url %}
     <!--[if mso | IE]><table align="center" border="0" cellpadding="0" cellspacing="0" class="" role="presentation" style="width:600px;" width="600" bgcolor="#ffffff" ><tr><td style="line-height:0px;font-size:0px;mso-line-height-rule:exactly;"><![endif]-->
     <div style="background:#ffffff;background-color:#ffffff;margin:0px auto;max-width:600px;">
       <table align="center" border="0" cellpadding="0" cellspacing="0" role="presentation" style="background:#ffffff;background-color:#ffffff;width:100%;">
@@ -238,6 +241,7 @@
         </tbody>
       </table>
     </div>
+    {% endif %}
     <!--[if mso | IE]></td></tr></table><table align="center" border="0" cellpadding="0" cellspacing="0" class="" role="presentation" style="width:600px;" width="600" bgcolor="#ffffff" ><tr><td style="line-height:0px;font-size:0px;mso-line-height-rule:exactly;"><![endif]-->
     <div style="background:#ffffff;background-color:#ffffff;margin:0px auto;max-width:600px;">
       <table align="center" border="0" cellpadding="0" cellspacing="0" role="presentation" style="background:#ffffff;background-color:#ffffff;width:100%;">

@@ -3054,117 +3054,347 @@ def api_envios_scan(barcode_query):
     })
 
 
+_ADMIN_EMAIL_RE = __import__('re').compile(r'^[^\s@<>()]+@[^\s@<>()]+\.[^\s@<>()]{2,}$')
+
+
+def _extract_comunicado_payload():
+    data = request.get_json(silent=True) if request.is_json else request.form
+    data = data or {}
+    return {
+        'titulo': (data.get('titulo') or '').strip(),
+        'badge': (data.get('badge') or 'COMUNICADO OFICIAL').strip().upper(),
+        'subtitulo': (data.get('subtitulo') or '').strip(),
+        'mensaje': (data.get('mensaje') or '').strip(),
+        'cta_texto': (data.get('cta_texto') or 'VER NOVEDADES').strip(),
+        'cta_url': (data.get('cta_url') or 'https://siyash.cl/perfumes').strip(),
+        'segmento': (data.get('segmento') or 'todos').strip(),
+        'email_prueba': (data.get('email_prueba') or '').strip(),
+    }
+
+
 @admin_bp.route('/admin/comunicados', methods=['GET'])
 @require_login
 def admin_comunicados():
+    from ..mailer import get_smtp_status
     db = get_db()
-    cur = db.cursor(dictionary=True)
+    cur = None
+    try:
+        cur = db.cursor(dictionary=True)
 
-    # Contadores de audiencia para segmentación
-    cur.execute("SELECT COUNT(*) as total FROM customers WHERE is_active = 1")
-    r_total = cur.fetchone()
-    total_customers = r_total['total'] if r_total else 0
+        # Contadores de audiencia para segmentación
+        cur.execute("SELECT COUNT(*) as total FROM customers WHERE is_active = 1")
+        r_total = cur.fetchone()
+        total_customers = r_total['total'] if r_total else 0
 
-    cur.execute("SELECT COUNT(*) as total FROM customers WHERE is_active = 1 AND puntos >= 100")
-    r_club = cur.fetchone()
-    total_club = r_club['total'] if r_club else 0
+        cur.execute("SELECT COUNT(*) as total FROM customers WHERE is_active = 1 AND puntos >= 100")
+        r_club = cur.fetchone()
+        total_club = r_club['total'] if r_club else 0
 
-    cur.execute("SELECT COUNT(DISTINCT c.id) as total FROM customers c JOIN orders o ON o.customer_id = c.id WHERE c.is_active = 1")
-    r_comp = cur.fetchone()
-    total_compradores = r_comp['total'] if r_comp else 0
+        cur.execute("SELECT COUNT(DISTINCT c.id) as total FROM customers c JOIN orders o ON o.customer_id = c.id WHERE c.is_active = 1")
+        r_comp = cur.fetchone()
+        total_compradores = r_comp['total'] if r_comp else 0
 
-    # Historial de comunicados
-    cur.execute("SELECT * FROM announcements ORDER BY created_at DESC LIMIT 20")
-    announcements = cur.fetchall()
+        # Historial de comunicados
+        cur.execute("SELECT * FROM announcements ORDER BY created_at DESC LIMIT 20")
+        announcements = cur.fetchall()
+
+        smtp_status = get_smtp_status(db=db)
+    finally:
+        if cur is not None:
+            try:
+                cur.close()
+            except Exception:
+                pass
+        db.close()
 
     return render_template(
         'admin_comunicados.html',
         total_customers=total_customers,
         total_club=total_club,
         total_compradores=total_compradores,
-        announcements=announcements
+        announcements=announcements,
+        smtp_status=smtp_status,
     )
+
+
+@admin_bp.route('/admin/comunicados/prueba', methods=['POST'])
+@require_login
+def admin_comunicados_prueba():
+    from ..mailer import send_announcement_email_detailed, get_smtp_status
+
+    payload = _extract_comunicado_payload()
+    titulo = payload['titulo']
+    mensaje = payload['mensaje']
+    email_prueba = payload['email_prueba']
+
+    if not email_prueba or not _ADMIN_EMAIL_RE.match(email_prueba):
+        return jsonify({
+            'ok': False,
+            'code': 'invalid_recipient',
+            'message': 'Ingresa un correo electrónico válido para enviar la prueba.',
+        }), 400
+
+    if not titulo or not mensaje:
+        return jsonify({
+            'ok': False,
+            'code': 'missing_fields',
+            'message': 'Debes completar el título y el mensaje del comunicado antes de enviar una prueba.',
+        }), 400
+
+    db = get_db()
+    try:
+        smtp_status = get_smtp_status(db=db)
+        subject_preview = f"[PRUEBA] {titulo} | Siyash"
+        ok, detail, code = send_announcement_email_detailed(email_prueba, {
+            'titulo': f"[PRUEBA] {titulo}",
+            'tag': payload['badge'],
+            'subtitulo': payload['subtitulo'],
+            'nombre': 'Administrador Siyash',
+            'cuerpo': mensaje,
+            'cta_texto': payload['cta_texto'],
+            'cta_url': payload['cta_url'],
+        }, db=db)
+    finally:
+        db.close()
+
+    try:
+        from ..audit import log_event
+        log_event(
+            category='admin',
+            action='comunicado.test_email',
+            details=f"Prueba a {email_prueba} ({code}): {detail}",
+            severity='info' if ok else 'warning',
+            actor_type='admin',
+            actor_id=session.get('user_id'),
+            actor_name=session.get('username'),
+            target=email_prueba,
+        )
+    except Exception:
+        pass
+
+    return jsonify({
+        'ok': ok,
+        'code': code,
+        'message': detail,
+        'recipient': email_prueba,
+        'subject': subject_preview,
+        'smtp_host': smtp_status.get('host') or '',
+        'smtp_configured': smtp_status.get('configured', False),
+    }), (200 if ok else 502)
+
+
+@admin_bp.route('/admin/comunicados/preview', methods=['POST'])
+@require_login
+def admin_comunicados_preview():
+    from ..mailer import render_announcement_html
+
+    payload = _extract_comunicado_payload()
+    titulo = payload['titulo'] or 'Comunicado Oficial'
+    html = render_announcement_html({
+        'titulo': f"[PRUEBA] {titulo}",
+        'tag': payload['badge'],
+        'subtitulo': payload['subtitulo'],
+        'nombre': 'Administrador Siyash',
+        'cuerpo': payload['mensaje'],
+        'cta_texto': payload['cta_texto'],
+        'cta_url': payload['cta_url'],
+    })
+    return jsonify({
+        'ok': True,
+        'subject': f"[PRUEBA] {titulo} | Siyash",
+        'html': html,
+    })
+
+
+@admin_bp.route('/admin/comunicados/smtp', methods=['POST'])
+@require_login
+def admin_comunicados_smtp():
+    from ..mailer import get_smtp_status
+    from .store import clear_settings_cache
+
+    data = request.get_json(silent=True) if request.is_json else request.form
+    data = data or {}
+
+    smtp_host = (data.get('smtp_host') or '').strip()
+    smtp_port_raw = str(data.get('smtp_port') or '587').strip()
+    smtp_user = (data.get('smtp_user') or '').strip()
+    smtp_password = data.get('smtp_password') or ''
+    smtp_from = (data.get('smtp_from') or '').strip()
+    smtp_secure = (data.get('smtp_secure') or 'tls').strip().lower()
+
+    if not smtp_host or not smtp_user:
+        return jsonify({
+            'ok': False,
+            'message': 'Debes ingresar al menos el servidor SMTP y el usuario SMTP.',
+        }), 400
+
+    if any('\r' in v or '\n' in v for v in (smtp_host, smtp_user, smtp_from)) or any(c.isspace() for c in smtp_host):
+        return jsonify({
+            'ok': False,
+            'message': 'Los campos SMTP no pueden contener saltos de línea ni espacios inválidos en el servidor.',
+        }), 400
+
+    try:
+        smtp_port = int(smtp_port_raw)
+        if not (1 <= smtp_port <= 65535):
+            raise ValueError()
+    except (TypeError, ValueError):
+        return jsonify({
+            'ok': False,
+            'message': 'El puerto SMTP debe ser un número válido entre 1 y 65535 (ej: 587 o 465).',
+        }), 400
+
+    if smtp_secure not in ('tls', 'ssl', 'none'):
+        smtp_secure = 'tls'
+
+    if not smtp_from:
+        smtp_from = f"Siyash Perfumería <{smtp_user}>" if '@' in smtp_user else 'Siyash Perfumería <contacto@siyash.cl>'
+
+    db = get_db()
+    try:
+        set_setting(db, 'smtp_host', smtp_host)
+        set_setting(db, 'smtp_port', str(smtp_port))
+        set_setting(db, 'smtp_user', smtp_user)
+        set_setting(db, 'smtp_from', smtp_from)
+        set_setting(db, 'smtp_secure', smtp_secure)
+        if smtp_password:
+            set_setting(db, 'smtp_password', smtp_password)
+        clear_settings_cache()
+        status = get_smtp_status(db=db)
+    finally:
+        db.close()
+
+    try:
+        from ..audit import log_event
+        log_event(
+            category='admin',
+            action='smtp.config_updated',
+            details=f"SMTP actualizado: {smtp_host}:{smtp_port} ({smtp_secure.upper()}) usuario={smtp_user}",
+            severity='info',
+            actor_type='admin',
+            actor_id=session.get('user_id'),
+            actor_name=session.get('username'),
+            target='settings:smtp',
+        )
+    except Exception:
+        pass
+
+    msg = (
+        f"Configuración SMTP guardada ({smtp_host}:{smtp_port}). Ya podés enviar un correo de prueba."
+        if status['configured']
+        else "Configuración guardada, pero aún falta ingresar la contraseña SMTP para poder enviar correos."
+    )
+    return jsonify({'ok': True, 'message': msg, 'smtp_status': status})
 
 
 @admin_bp.route('/admin/comunicados/enviar', methods=['POST'])
 @require_login
 def admin_comunicados_enviar():
-    db = get_db()
-    cur = db.cursor(dictionary=True)
+    from ..mailer import send_announcement_email_detailed, get_smtp_status
 
-    titulo = (request.form.get('titulo') or '').strip()
-    badge = (request.form.get('badge') or 'COMUNICADO OFICIAL').strip().upper()
-    subtitulo = (request.form.get('subtitulo') or '').strip()
-    mensaje = (request.form.get('mensaje') or '').strip()
-    cta_texto = (request.form.get('cta_texto') or 'VER NOVEDADES').strip()
-    cta_url = (request.form.get('cta_url') or 'https://siyash.cl/perfumes').strip()
-    segmento = (request.form.get('segmento') or 'todos').strip()
+    payload = _extract_comunicado_payload()
+    titulo = payload['titulo']
+    badge = payload['badge']
+    subtitulo = payload['subtitulo']
+    mensaje = payload['mensaje']
+    cta_texto = payload['cta_texto']
+    cta_url = payload['cta_url']
+    segmento = payload['segmento']
     es_prueba = request.form.get('es_prueba') == '1'
-    email_prueba = (request.form.get('email_prueba') or '').strip()
+    email_prueba = payload['email_prueba']
 
     if not titulo or not mensaje:
         flash('Debes completar el título y el mensaje del comunicado.', 'error')
         return redirect(url_for('admin.admin_comunicados'))
 
-    from ..mailer import send_announcement_email
+    db = get_db()
+    cur = None
+    try:
+        # Si es envío de prueba a un email puntual (fallback no-AJAX)
+        if es_prueba:
+            if not email_prueba or not _ADMIN_EMAIL_RE.match(email_prueba):
+                flash('Ingresa un correo válido para el envío de prueba.', 'error')
+                return redirect(url_for('admin.admin_comunicados'))
 
-    # Si es envío de prueba a un email puntual
-    if es_prueba:
-        if not email_prueba:
-            flash('Ingresa un correo válido para el envío de prueba.', 'error')
+            ok, detail, _code = send_announcement_email_detailed(email_prueba, {
+                'titulo': f"[PRUEBA] {titulo}",
+                'tag': badge,
+                'subtitulo': subtitulo,
+                'nombre': 'Administrador Siyash',
+                'cuerpo': mensaje,
+                'cta_texto': cta_texto,
+                'cta_url': cta_url,
+            }, db=db)
+            flash(detail, 'success' if ok else 'error')
             return redirect(url_for('admin.admin_comunicados'))
-        
-        ok = send_announcement_email(email_prueba, {
-            'titulo': f"[PRUEBA] {titulo}",
-            'tag': badge,
-            'subtitulo': subtitulo,
-            'nombre': 'Administrador Siyash',
-            'cuerpo': mensaje,
-            'cta_texto': cta_texto,
-            'cta_url': cta_url
-        })
-        if ok:
-            flash(f"Correo de prueba enviado con éxito a {email_prueba}.", 'success')
+
+        # Verificar que SMTP esté configurado antes de difundir masivamente
+        smtp_status = get_smtp_status(db=db)
+        if not smtp_status['configured']:
+            flash(
+                f"No se puede difundir el comunicado porque el servidor SMTP no está configurado "
+                f"(faltan: {', '.join(smtp_status['missing'])}). Configúralo arriba en 'Configurar SMTP'.",
+                'error',
+            )
+            return redirect(url_for('admin.admin_comunicados'))
+
+        cur = db.cursor(dictionary=True)
+
+        # Envío a segmento real
+        if segmento == 'club':
+            cur.execute("SELECT id, email, nombre FROM customers WHERE is_active = 1 AND puntos >= 100")
+        elif segmento == 'compras':
+            cur.execute("SELECT DISTINCT c.id, c.email, c.nombre FROM customers c JOIN orders o ON o.customer_id = c.id WHERE c.is_active = 1")
         else:
-            flash(f"Envío de prueba simulado para {email_prueba} (Servidor SMTP listo).", 'success')
+            cur.execute("SELECT id, email, nombre FROM customers WHERE is_active = 1")
+
+        recipients = cur.fetchall()
+        total_dest = len(recipients)
+        enviados_ok = 0
+        fallidos = 0
+        last_error = ''
+
+        for r in recipients:
+            if not r.get('email'):
+                continue
+            ok, detail, _code = send_announcement_email_detailed(r['email'], {
+                'titulo': titulo,
+                'tag': badge,
+                'subtitulo': subtitulo,
+                'nombre': r.get('nombre') or 'Cliente Siyash',
+                'cuerpo': mensaje,
+                'cta_texto': cta_texto,
+                'cta_url': cta_url,
+            }, db=db)
+            if ok:
+                enviados_ok += 1
+            else:
+                fallidos += 1
+                last_error = detail
+
+        # Registrar en histórico
+        cur.execute("""
+            INSERT INTO announcements (titulo, badge, subtitulo, mensaje, cta_text, cta_url, segmento, total_destinatarios, enviados_ok)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """, [titulo, badge, subtitulo, mensaje, cta_texto, cta_url, segmento, total_dest, enviados_ok])
+        db.commit()
+
+        if total_dest == 0:
+            flash(f"Comunicado '{titulo}' guardado, pero no había destinatarios en el segmento seleccionado.", 'error')
+        elif enviados_ok == 0:
+            flash(f"No se pudo enviar el comunicado '{titulo}' (0/{total_dest} entregados). Último error: {last_error}", 'error')
+        elif fallidos > 0:
+            flash(f"Comunicado '{titulo}' enviado a {enviados_ok}/{total_dest} destinatarios ({fallidos} fallaron: {last_error}).", 'error')
+        else:
+            flash(f"Comunicado '{titulo}' emitido exitosamente a {enviados_ok} destinatarios.", 'success')
         return redirect(url_for('admin.admin_comunicados'))
-
-    # Envío a segmento real
-    if segmento == 'club':
-        cur.execute("SELECT id, email, nombre FROM customers WHERE is_active = 1 AND puntos >= 100")
-    elif segmento == 'compras':
-        cur.execute("SELECT DISTINCT c.id, c.email, c.nombre FROM customers c JOIN orders o ON o.customer_id = c.id WHERE c.is_active = 1")
-    else:
-        cur.execute("SELECT id, email, nombre FROM customers WHERE is_active = 1")
-
-    recipients = cur.fetchall()
-    total_dest = len(recipients)
-    enviados_ok = 0
-
-    for r in recipients:
-        if not r.get('email'):
-            continue
-        ok = send_announcement_email(r['email'], {
-            'titulo': titulo,
-            'tag': badge,
-            'subtitulo': subtitulo,
-            'nombre': r.get('nombre') or 'Cliente Siyash',
-            'cuerpo': mensaje,
-            'cta_texto': cta_texto,
-            'cta_url': cta_url
-        })
-        if ok:
-            enviados_ok += 1
-
-    # Registrar en histórico
-    cur.execute("""
-        INSERT INTO announcements (titulo, badge, subtitulo, mensaje, cta_text, cta_url, segmento, total_destinatarios, enviados_ok)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-    """, [titulo, badge, subtitulo, mensaje, cta_texto, cta_url, segmento, total_dest, enviados_ok])
-    db.commit()
-
-    flash(f"Comunicado '{titulo}' emitido exitosamente a {enviados_ok} destinatarios.", 'success')
-    return redirect(url_for('admin.admin_comunicados'))
+    finally:
+        if cur is not None:
+            try:
+                cur.close()
+            except Exception:
+                pass
+        db.close()
 
 
 # ============================================================================
