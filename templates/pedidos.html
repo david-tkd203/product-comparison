@@ -26,35 +26,53 @@
 
 <!-- Status filter -->
 {% set sc = status_counts if status_counts is defined else {} %}
-{% set cf = channel_filter if channel_filter is defined else 'all' %}
+{% set cf = channel_filter if channel_filter is defined else 'confirmados' %}
+{% set pw_cnt = pending_whatsapp_count if pending_whatsapp_count is defined else 0 %}
+{% set ch_q = ('channel=' ~ cf) if cf != 'confirmados' else '' %}
+
+{% if pw_cnt > 0 and cf != 'whatsapp_pendiente' and cf != 'all' %}
+<div class="mb-4 bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-900">
+  <div class="flex items-center gap-2">
+    <span class="inline-block w-2 h-2 rounded-full bg-amber-500 shrink-0"></span>
+    <span>Hay <b>{{ pw_cnt }}</b> solicitud(es) antigua(s) de WhatsApp sin pago ocultas de esta vista. Las nuevas consultas por WhatsApp ya no crean pedidos.</span>
+  </div>
+  <a href="/pedidos?channel=whatsapp_pendiente" class="font-semibold text-amber-800 hover:text-amber-950 underline underline-offset-2 shrink-0">
+    Ver / eliminar solicitudes antiguas &rarr;
+  </a>
+</div>
+{% endif %}
+
 <div class="flex flex-wrap items-center justify-between gap-3 mb-4 sm:mb-6">
   <div class="flex flex-wrap gap-2">
-    <a href="/pedidos{% if cf != 'all' %}?channel={{ cf }}{% endif %}" class="px-3 py-1.5 text-xs font-medium rounded-md {{ 'bg-indigo-600 text-white' if not status_filter else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">
+    <a href="/pedidos{% if ch_q %}?{{ ch_q }}{% endif %}" class="px-3 py-1.5 text-xs font-medium rounded-md {{ 'bg-indigo-600 text-white' if not status_filter else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">
       Todos{% if sc.get('all') is not none %} ({{ sc.get('all', 0) }}){% endif %}
     </a>
-    <a href="/pedidos?status=nuevo{% if cf != 'all' %}&channel={{ cf }}{% endif %}" class="px-3 py-1.5 text-xs font-medium rounded-md {{ 'bg-indigo-600 text-white' if status_filter == 'nuevo' else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">
+    <a href="/pedidos?status=nuevo{% if ch_q %}&{{ ch_q }}{% endif %}" class="px-3 py-1.5 text-xs font-medium rounded-md {{ 'bg-indigo-600 text-white' if status_filter == 'nuevo' else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">
       Nuevos{% if sc.get('nuevo') is not none %} ({{ sc.get('nuevo', 0) }}){% endif %}
     </a>
-    <a href="/pedidos?status=pagado{% if cf != 'all' %}&channel={{ cf }}{% endif %}" class="px-3 py-1.5 text-xs font-medium rounded-md {{ 'bg-emerald-600 text-white' if status_filter == 'pagado' else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">
+    <a href="/pedidos?status=pagado{% if ch_q %}&{{ ch_q }}{% endif %}" class="px-3 py-1.5 text-xs font-medium rounded-md {{ 'bg-emerald-600 text-white' if status_filter == 'pagado' else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">
       Pagados{% if sc.get('pagado') is not none %} ({{ sc.get('pagado', 0) }}){% endif %}
     </a>
-    <a href="/pedidos?status=procesando{% if cf != 'all' %}&channel={{ cf }}{% endif %}" class="px-3 py-1.5 text-xs font-medium rounded-md {{ 'bg-indigo-600 text-white' if status_filter == 'procesando' else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">
+    <a href="/pedidos?status=procesando{% if ch_q %}&{{ ch_q }}{% endif %}" class="px-3 py-1.5 text-xs font-medium rounded-md {{ 'bg-indigo-600 text-white' if status_filter == 'procesando' else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">
       Procesando{% if sc.get('procesando') is not none %} ({{ sc.get('procesando', 0) }}){% endif %}
     </a>
-    <a href="/pedidos?status=completado{% if cf != 'all' %}&channel={{ cf }}{% endif %}" class="px-3 py-1.5 text-xs font-medium rounded-md {{ 'bg-indigo-600 text-white' if status_filter == 'completado' else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">
+    <a href="/pedidos?status=completado{% if ch_q %}&{{ ch_q }}{% endif %}" class="px-3 py-1.5 text-xs font-medium rounded-md {{ 'bg-indigo-600 text-white' if status_filter == 'completado' else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">
       Completados{% if sc.get('completado') is not none %} ({{ sc.get('completado', 0) }}){% endif %}
     </a>
-    <a href="/pedidos?status=cancelado{% if cf != 'all' %}&channel={{ cf }}{% endif %}" class="px-3 py-1.5 text-xs font-medium rounded-md {{ 'bg-indigo-600 text-white' if status_filter == 'cancelado' else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">
+    <a href="/pedidos?status=cancelado{% if ch_q %}&{{ ch_q }}{% endif %}" class="px-3 py-1.5 text-xs font-medium rounded-md {{ 'bg-indigo-600 text-white' if status_filter == 'cancelado' else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">
       Cancelados{% if sc.get('cancelado') is not none %} ({{ sc.get('cancelado', 0) }}){% endif %}
     </a>
   </div>
 
   <!-- Channel filter -->
-  <div class="flex items-center gap-1.5 text-xs">
+  <div class="flex flex-wrap items-center gap-1.5 text-xs">
     <span class="text-slate-400 font-medium">Canal:</span>
-    <a href="/pedidos?{% if status_filter %}status={{ status_filter }}&{% endif %}channel=all" class="px-2.5 py-1 rounded {{ 'bg-slate-900 text-white' if cf == 'all' else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">Todos</a>
-    <a href="/pedidos?{% if status_filter %}status={{ status_filter }}&{% endif %}channel=shopify" class="px-2.5 py-1 rounded {{ 'bg-indigo-600 text-white' if cf == 'shopify' else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">Shopify</a>
-    <a href="/pedidos?{% if status_filter %}status={{ status_filter }}&{% endif %}channel=whatsapp" class="px-2.5 py-1 rounded {{ 'bg-teal-600 text-white' if cf == 'whatsapp' else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">WhatsApp</a>
+    <a href="/pedidos{% if status_filter %}?status={{ status_filter }}{% endif %}" class="px-2.5 py-1 rounded {{ 'bg-slate-900 text-white' if cf == 'confirmados' else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">Confirmados / Shopify</a>
+    <a href="/pedidos?{% if status_filter %}status={{ status_filter }}&{% endif %}channel=shopify" class="px-2.5 py-1 rounded {{ 'bg-indigo-600 text-white' if cf == 'shopify' else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">Solo Shopify</a>
+    {% if pw_cnt > 0 or cf == 'whatsapp_pendiente' %}
+    <a href="/pedidos?channel=whatsapp_pendiente" class="px-2.5 py-1 rounded {{ 'bg-amber-600 text-white' if cf == 'whatsapp_pendiente' else 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100' }}">WhatsApp sin pago ({{ pw_cnt }})</a>
+    {% endif %}
+    <a href="/pedidos?{% if status_filter %}status={{ status_filter }}&{% endif %}channel=all" class="px-2.5 py-1 rounded {{ 'bg-slate-700 text-white' if cf == 'all' else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">Todos</a>
   </div>
 </div>
 

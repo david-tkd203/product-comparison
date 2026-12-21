@@ -811,23 +811,34 @@ def pedidos():
     db = get_db()
     cur = db.cursor(dictionary=True)
     status_filter = request.args.get('status', '').strip().lower()
-    channel_filter = request.args.get('channel', 'all').strip().lower()
-    if channel_filter not in ('all', 'shopify', 'whatsapp'):
-        channel_filter = 'all'
+    channel_filter = request.args.get('channel', 'confirmados').strip().lower()
+    if channel_filter not in ('confirmados', 'shopify', 'whatsapp', 'whatsapp_pendiente', 'all'):
+        channel_filter = 'confirmados'
+
+    shopify_sql = "(COALESCE(o.payment_method, '') = 'shopify' OR COALESCE(o.link_token, '') LIKE 'SHOPIFY-%')"
+    paid_sql = "(COALESCE(o.payment_status, '') = 'pagado' OR COALESCE(o.status, '') IN ('pagado', 'procesando', 'completado'))"
+    confirmed_sql = f"({shopify_sql} OR {paid_sql})"
+    whatsapp_all_sql = f"(NOT {shopify_sql})"
+    whatsapp_unpaid_sql = f"(NOT {shopify_sql} AND NOT {paid_sql} AND COALESCE(o.status, '') != 'cancelado')"
+
+    channel_conditions = []
+    if channel_filter == 'confirmados':
+        channel_conditions.append(confirmed_sql)
+    elif channel_filter == 'shopify':
+        channel_conditions.append(shopify_sql)
+    elif channel_filter == 'whatsapp':
+        channel_conditions.append(whatsapp_all_sql)
+    elif channel_filter == 'whatsapp_pendiente':
+        channel_conditions.append(whatsapp_unpaid_sql)
 
     sql = 'SELECT * FROM orders o'
-    conditions = []
+    conditions = list(channel_conditions)
     params = []
     if status_filter in ('nuevo', 'pagado', 'procesando', 'completado', 'cancelado'):
         conditions.append('o.status = %s')
         params.append(status_filter)
     else:
         status_filter = ''
-
-    if channel_filter == 'shopify':
-        conditions.append("(o.payment_method = 'shopify' OR o.link_token LIKE 'SHOPIFY-%')")
-    elif channel_filter == 'whatsapp':
-        conditions.append("(o.payment_method = 'whatsapp' OR (o.payment_method IS NULL AND o.link_token NOT LIKE 'SHOPIFY-%'))")
 
     if conditions:
         sql += ' WHERE ' + ' AND '.join(conditions)
@@ -855,7 +866,11 @@ def pedidos():
         shopify_num = str(o.get('shopify_order_number') or '').strip()
         o['channel_label'] = f"Shopify {shopify_num}".strip() if is_shopify else 'WhatsApp'
 
-    cur.execute('SELECT status, COUNT(*) as cnt FROM orders GROUP BY status')
+    count_sql = 'SELECT o.status, COUNT(*) as cnt FROM orders o'
+    if channel_conditions:
+        count_sql += ' WHERE ' + ' AND '.join(channel_conditions)
+    count_sql += ' GROUP BY o.status'
+    cur.execute(count_sql)
     counts = cur.fetchall() or []
     status_counts = {
         'all': 0,
@@ -872,6 +887,10 @@ def pedidos():
         if st in status_counts:
             status_counts[st] = cnt
 
+    cur.execute(f"SELECT COUNT(*) AS cnt FROM orders o WHERE {whatsapp_unpaid_sql}")
+    pending_wa_row = cur.fetchone() or {}
+    pending_whatsapp_count = int(pending_wa_row.get('cnt') or 0)
+
     db.close()
     return render_template(
         'pedidos.html',
@@ -880,6 +899,7 @@ def pedidos():
         status_counts=status_counts,
         status_filter=status_filter,
         channel_filter=channel_filter,
+        pending_whatsapp_count=pending_whatsapp_count,
     )
 
 @admin_bp.route('/pedidos/<int:order_id>/status', methods=['POST'])
@@ -1861,8 +1881,13 @@ def admin_cyber():
     most_viewed = cur.fetchall()
     top_viewed = most_viewed[0] if most_viewed else None
 
-    # 5. Best sellers aggregated from orders
-    cur.execute("SELECT items_json FROM orders WHERE status != 'cancelado'")
+    # 5. Best sellers aggregated from confirmed/paid orders only
+    cur.execute("""
+        SELECT items_json FROM orders
+        WHERE (COALESCE(payment_status, '') = 'pagado' OR COALESCE(status, '') IN ('pagado', 'procesando', 'completado'))
+          AND COALESCE(status, '') != 'cancelado'
+          AND COALESCE(payment_status, '') != 'reembolsado'
+    """)
     orders_rows = cur.fetchall()
     sales_by_sku = {}
     for row in orders_rows:
@@ -2117,8 +2142,13 @@ def admin_navidad():
     most_viewed = cur.fetchall() or []
     top_viewed = most_viewed[0] if most_viewed else None
 
-    # 5. Best sellers aggregated from non-cancelled orders
-    cur.execute("SELECT items_json FROM orders WHERE status != 'cancelado'")
+    # 5. Best sellers aggregated from confirmed/paid orders only
+    cur.execute("""
+        SELECT items_json FROM orders
+        WHERE (COALESCE(payment_status, '') = 'pagado' OR COALESCE(status, '') IN ('pagado', 'procesando', 'completado'))
+          AND COALESCE(status, '') != 'cancelado'
+          AND COALESCE(payment_status, '') != 'reembolsado'
+    """)
     orders_rows = cur.fetchall() or []
     sales_by_sku = {}
     for row in orders_rows:
@@ -2927,10 +2957,13 @@ def admin_envios():
     cur.execute('''
         SELECT COUNT(*) AS cnt
         FROM orders
-        WHERE payment_status = 'pendiente' AND status = 'nuevo'
+        WHERE NOT (COALESCE(payment_method, '') = 'shopify' OR COALESCE(link_token, '') LIKE 'SHOPIFY-%')
+          AND NOT (COALESCE(payment_status, '') = 'pagado' OR COALESCE(status, '') IN ('pagado', 'procesando', 'completado'))
+          AND COALESCE(status, '') != 'cancelado'
     ''')
     pending_row = cur.fetchone() or {}
     pending_unpaid_count = int(pending_row.get('cnt') or 0)
+    db.close()
 
     return render_template(
         'admin_envios.html',

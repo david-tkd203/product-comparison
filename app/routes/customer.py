@@ -269,6 +269,12 @@ def cuenta():
         """SELECT id, link_token, nombre, telefono, items_json, total, puntos_ganados, status, created_at
            FROM orders
            WHERE customer_id = %s
+             AND (
+                 COALESCE(payment_method, '') = 'shopify'
+                 OR COALESCE(link_token, '') LIKE 'SHOPIFY-%'
+                 OR COALESCE(payment_status, '') = 'pagado'
+                 OR COALESCE(status, '') IN ('pagado', 'procesando', 'completado')
+             )
            ORDER BY created_at DESC, id DESC""",
         [customer_id]
     )

@@ -688,6 +688,12 @@ def api_cupon_validar():
 @store_bp.route('/api/pedido', methods=['POST'])
 @csrf.exempt
 def api_pedido():
+    """Prepara una consulta por WhatsApp con precios validados en servidor.
+
+    NO crea un registro en `orders`, NO descuenta stock, NO consume cupones ni canjes
+    y NO envía correos de pedido: los pedidos reales se confirman únicamente vía
+    Shopify (webhook / sincronización) o confirmación administrativa de pago.
+    """
     data = request.get_json(force=True, silent=True) or {}
     nombre = (data.get('nombre') or '').strip()
     telefono = (data.get('telefono') or '').strip()
@@ -700,8 +706,6 @@ def api_pedido():
 
     prefer_navidad = _is_navidad_mode_active()
     db = get_db()
-    autocommit = db.autocommit
-    db.autocommit = False
     try:
         cur = db.cursor(dictionary=True)
         aggregated_items = {}
@@ -741,10 +745,8 @@ def api_pedido():
                                 'qty': qty})
 
         if errors:
-            db.rollback()
             return jsonify({'ok': False, 'error': ' · '.join(errors)}), 400
         if not final_items:
-            db.rollback()
             return jsonify({'ok': False, 'error': 'Carrito vacío o sin stock'}), 400
 
         customer_id = session.get('customer_id')
@@ -753,10 +755,9 @@ def api_pedido():
 
         if codigo_canje:
             if not customer_id:
-                db.rollback()
                 return jsonify({'ok': False, 'error': 'Debes iniciar sesión como cliente para canjear un código de regalo.'}), 400
             cur.execute(
-                '''SELECT crr.id, crr.reward_id, r.nombre 
+                '''SELECT crr.id, crr.reward_id, r.nombre
                    FROM customer_reward_redemptions crr
                    JOIN rewards r ON r.id = crr.reward_id
                    WHERE crr.codigo_canje = %s AND crr.customer_id = %s AND crr.estado = 'disponible' ''',
@@ -764,7 +765,6 @@ def api_pedido():
             )
             valid_redemption = cur.fetchone()
             if not valid_redemption:
-                db.rollback()
                 return jsonify({'ok': False, 'error': 'El código de regalo ingresado no es válido o ya fue utilizado.'}), 400
 
             final_items.append({
@@ -778,74 +778,30 @@ def api_pedido():
         subtotal = sum(i['precio'] * i['qty'] for i in final_items)
         cupon_codigo = str(data.get('cupon_codigo') or '').strip().upper()
         descuento = 0
-        coupon_obj = None
 
         if cupon_codigo:
-            ok, res, c_obj = _validate_coupon_logic(cur, cupon_codigo, subtotal, customer_id)
+            ok, res, _c_obj = _validate_coupon_logic(cur, cupon_codigo, subtotal, customer_id)
             if not ok:
-                db.rollback()
                 return jsonify({'ok': False, 'error': res}), 400
             descuento = res['descuento']
-            coupon_obj = c_obj
             total = max(0, subtotal - descuento)
         else:
             total = subtotal
 
-        items_json = json.dumps(final_items, ensure_ascii=False)
         email = session.get('customer_email') or (data.get('email') or '').strip().lower() or None
-
-        # Solicitud vía WhatsApp: queda pendiente de pago hasta confirmación administrativa.
-        # No acredita puntos ni entra a /admin/envios hasta que el pago sea confirmado.
-        cur.execute('''INSERT INTO orders (
-                           link_token, customer_id, nombre, telefono, email,
-                           items_json, total, puntos_ganados, cupon_codigo, descuento,
-                           status, payment_status, payment_method, dispatch_stage
-                       )
-                       VALUES (%s, %s, %s, %s, %s, %s, %s, 0, %s, %s, 'nuevo', 'pendiente', 'whatsapp', 'pendiente_pago')''',
-                    ['WHATSAPP', customer_id, nombre, telefono, email, items_json, total, cupon_codigo or None, descuento])
-        order_id = cur.lastrowid
-
-        barcode_val = f"SIY-ORD-{int(order_id):06d}"
-        cur.execute('UPDATE orders SET barcode_val = %s WHERE id = %s', [barcode_val, order_id])
-        
-        if valid_redemption:
-            cur.execute(
-                "UPDATE customer_reward_redemptions SET estado = 'aplicado_en_pedido', order_id = %s WHERE id = %s",
-                [order_id, valid_redemption['id']]
-            )
-
-        if coupon_obj:
-            cur.execute('UPDATE coupons SET usos_actuales = usos_actuales + 1 WHERE id = %s', [coupon_obj['id']])
-            cur.execute('''INSERT INTO coupon_usages (coupon_id, customer_id, order_id, descuento_aplicado)
-                           VALUES (%s, %s, %s, %s)''',
-                        [coupon_obj['id'], customer_id, order_id, descuento])
-
-        for i in final_items:
-            if not str(i['sku']).startswith('REW-'):
-                cur.execute('''UPDATE products
-                               SET stock = stock - %s,
-                                   sales_count = COALESCE(sales_count, 0) + %s,
-                                   popularity_score = COALESCE(popularity_score, 0) + (%s * 20)
-                               WHERE sku = %s AND stock >= %s''',
-                            [i['qty'], i['qty'], i['qty'], i['sku'], i['qty']])
-                if cur.rowcount == 0:
-                    db.rollback()
-                    return jsonify({'ok': False, 'error': f"{i['nombre']}: stock insuficiente"}), 409
-            
-        db.commit()
 
         log_event(
             category='cliente',
-            action='cliente.order_created',
-            details=f'Pedido WhatsApp #{order_id} ({len(final_items)} ítem(s), total ${total})',
-            severity='success',
+            action='cliente.whatsapp_inquiry',
+            details=f'Consulta WhatsApp de {nombre} ({telefono}): {len(final_items)} ítem(s), total estimado ${total} (sin crear pedido ni descontar stock)',
+            severity='info',
             actor_type='cliente' if customer_id else 'anon',
             actor_id=customer_id,
             actor_name=email or nombre,
-            target=f'order #{order_id}',
+            target='whatsapp_cart',
         )
 
-        wa_lines = [f"Hola Siyash! Acabo de registrar mi solicitud #{order_id} a nombre de {nombre}:"]
+        wa_lines = [f"Hola Siyash! Soy {nombre} ({telefono}) y quiero consultar / coordinar la compra de:"]
         for it in final_items:
             line_total_fmt = f"${it['precio'] * it['qty']:,}".replace(',', '.')
             wa_lines.append(f"- {it['qty']}x {it['nombre']} ({line_total_fmt})")
@@ -853,37 +809,21 @@ def api_pedido():
             desc_fmt = f"${descuento:,}".replace(',', '.')
             wa_lines.append(f"Cupón {cupon_codigo}: -{desc_fmt}")
         total_fmt = f"${total:,}".replace(',', '.')
-        wa_lines.append(f"Total: {total_fmt} CLP")
-        wa_lines.append("Quedo atento(a) para coordinar el pago y despacho.")
+        wa_lines.append(f"Total estimado: {total_fmt} CLP")
+        wa_lines.append("Quedo atento(a) para coordinar disponibilidad, pago y despacho.")
         whatsapp_url = f"https://wa.me/56966677525?text={urllib.parse.quote(chr(10).join(wa_lines))}"
-
-        if session.get('customer_email'):
-            try:
-                from ..mailer import send_order_placed_email
-                send_order_placed_email(session['customer_email'], {
-                    'id': order_id,
-                    'nombre': nombre,
-                    'items': final_items,
-                    'subtotal': subtotal,
-                    'descuento': descuento,
-                    'cupon_codigo': cupon_codigo,
-                    'total': total
-                })
-            except Exception as e:
-                print(f"[STORE ERROR] Error al enviar correo de pedido realizado: {e}")
 
         return jsonify({
             'ok': True,
-            'order_id': order_id,
+            'order_created': False,
             'total': total,
             'whatsapp_url': whatsapp_url,
-            'msg': 'Solicitud registrada como pendiente de pago'
+            'msg': 'Consulta lista para enviar por WhatsApp'
         })
     except Exception as e:
-        db.rollback()
         return jsonify({'ok': False, 'error': str(e)}), 500
     finally:
-        db.autocommit = autocommit
+        db.close()
 
 
 @store_bp.route('/api/checkout-shopify', methods=['POST'])
