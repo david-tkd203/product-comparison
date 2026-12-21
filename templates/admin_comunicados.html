@@ -50,32 +50,43 @@
         <span class="text-[10px] bg-indigo-50 text-indigo-700 font-semibold px-2 py-0.5 rounded">Email Masivo</span>
       </div>
 
-      <!-- Estado del Servidor de Correo (SMTP) -->
-      {% set smtp = smtp_status if smtp_status is defined else {'configured': false, 'missing': ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD'], 'host': '', 'port': 587, 'user': '', 'has_password': false, 'from_addr': 'Siyash Perfumería <contacto@siyash.cl>', 'secure': 'tls'} %}
+      <!-- Estado del Servidor de Correo (Postfix / SMTP) -->
+      {% set smtp = smtp_status if smtp_status is defined else {'configured': false, 'mode': 'none', 'missing': ['SMTP_HOST'], 'host': '', 'port': 25, 'user': '', 'has_password': false, 'from_addr': 'Siyash Perfumería <contacto@siyash.cl>', 'secure': 'none', 'source': 'none', 'gateway_ip': ''} %}
       <div id="smtpStatusBar" class="mb-5 rounded-xl border px-3.5 py-2.5 text-xs transition-colors {{ 'bg-emerald-50/70 border-emerald-200 text-emerald-900' if smtp.configured else 'bg-amber-50 border-amber-200 text-amber-900' }}">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 min-w-0">
             <span id="smtpStatusDot" class="w-2 h-2 rounded-full shrink-0 {{ 'bg-emerald-500' if smtp.configured else 'bg-amber-500' }}"></span>
             <div class="truncate">
-              <span id="smtpStatusTitle" class="font-semibold">{{ 'SMTP Activo' if smtp.configured else 'SMTP sin configurar' }}</span>
+              <span id="smtpStatusTitle" class="font-semibold">
+                {% if smtp.configured and smtp.get('mode') == 'postfix' %}
+                  Postfix Activo
+                {% elif smtp.configured %}
+                  SMTP Activo
+                {% else %}
+                  Correo saliente sin detectar
+                {% endif %}
+              </span>
               <span id="smtpStatusSubtitle" class="text-[11px] opacity-80 block sm:inline sm:ml-1">
-                {% if smtp.configured %}
+                {% if smtp.configured and smtp.get('mode') == 'postfix' %}
+                  · {{ smtp.host }}:{{ smtp.port }} (Postfix sin autenticación)
+                {% elif smtp.configured %}
                   · {{ smtp.host }}:{{ smtp.port }} ({{ smtp.user }})
                 {% else %}
-                  · Falta configurar el correo saliente para enviar pruebas y comunicados reales.
+                  · No se detectó Postfix en puerto 25 desde el contenedor. Configura la IP de Postfix o SMTP.
                 {% endif %}
               </span>
             </div>
           </div>
           <button type="button" onclick="toggleSmtpPanel()" class="shrink-0 px-2.5 py-1 rounded-lg bg-white/90 hover:bg-white border border-current/20 text-[11px] font-semibold transition-colors">
-            Configurar SMTP
+            Configurar Correo
           </button>
         </div>
 
-        <!-- Panel desplegable de configuración SMTP (guarda por AJAX sin recargar) -->
+        <!-- Panel desplegable de configuración Postfix / SMTP (guarda por AJAX sin recargar) -->
         <div id="smtpConfigPanel" class="hidden mt-3 pt-3 border-t border-black/10 space-y-3 text-slate-800">
           <div class="flex flex-wrap items-center gap-1.5">
             <span class="text-[10px] uppercase tracking-wider font-semibold text-slate-500 mr-1">Preajustes:</span>
+            <button type="button" onclick="applySmtpPreset('postfix')" class="px-2 py-0.5 text-[10px] font-semibold bg-slate-900 text-white hover:bg-black rounded">Postfix (Servidor)</button>
             <button type="button" onclick="applySmtpPreset('gmail')" class="px-2 py-0.5 text-[10px] font-semibold bg-white border border-slate-200 hover:border-slate-800 rounded">Gmail</button>
             <button type="button" onclick="applySmtpPreset('hostinger')" class="px-2 py-0.5 text-[10px] font-semibold bg-white border border-slate-200 hover:border-slate-800 rounded">Hostinger</button>
             <button type="button" onclick="applySmtpPreset('zoho')" class="px-2 py-0.5 text-[10px] font-semibold bg-white border border-slate-200 hover:border-slate-800 rounded">Zoho</button>
@@ -83,22 +94,22 @@
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div class="sm:col-span-2">
-              <label class="block text-[10px] uppercase tracking-wider font-semibold text-slate-600 mb-1">Servidor SMTP</label>
-              <input type="text" id="cfg_smtp_host" value="{{ smtp.host }}" placeholder="smtp.gmail.com" class="w-full text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
+              <label class="block text-[10px] uppercase tracking-wider font-semibold text-slate-600 mb-1">Servidor Postfix / SMTP</label>
+              <input type="text" id="cfg_smtp_host" value="{{ smtp.host }}" data-gateway="{{ smtp.get('gateway_ip', '') }}" placeholder="{{ smtp.get('gateway_ip') or '172.17.0.1 o smtp.gmail.com' }}" class="w-full text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
             </div>
             <div>
               <label class="block text-[10px] uppercase tracking-wider font-semibold text-slate-600 mb-1">Puerto</label>
-              <input type="number" id="cfg_smtp_port" value="{{ smtp.port }}" min="1" max="65535" placeholder="587" class="w-full text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
+              <input type="number" id="cfg_smtp_port" value="{{ smtp.port }}" min="1" max="65535" placeholder="25" class="w-full text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
             </div>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
-              <label class="block text-[10px] uppercase tracking-wider font-semibold text-slate-600 mb-1">Usuario / Correo SMTP</label>
-              <input type="text" id="cfg_smtp_user" value="{{ smtp.user }}" placeholder="contacto@siyash.cl" class="w-full text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
+              <label class="block text-[10px] uppercase tracking-wider font-semibold text-slate-600 mb-1">Usuario SMTP <span class="font-normal text-slate-400">(vacío para Postfix)</span></label>
+              <input type="text" id="cfg_smtp_user" value="{{ smtp.user }}" placeholder="Opcional (dejar vacío en Postfix)" class="w-full text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
             </div>
             <div>
-              <label class="block text-[10px] uppercase tracking-wider font-semibold text-slate-600 mb-1">Contraseña / App Password</label>
-              <input type="password" id="cfg_smtp_password" value="" placeholder="{{ '•••••••• (guardada, dejar vacío para mantener)' if smtp.has_password else 'Ingresa contraseña SMTP' }}" autocomplete="new-password" class="w-full text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
+              <label class="block text-[10px] uppercase tracking-wider font-semibold text-slate-600 mb-1">Contraseña <span class="font-normal text-slate-400">(vacía para Postfix)</span></label>
+              <input type="password" id="cfg_smtp_password" value="" placeholder="{{ '•••••••• (guardada, dejar vacío para mantener)' if smtp.has_password else 'Opcional (vacía en Postfix)' }}" autocomplete="new-password" class="w-full text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
             </div>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -109,19 +120,19 @@
             <div>
               <label class="block text-[10px] uppercase tracking-wider font-semibold text-slate-600 mb-1">Seguridad</label>
               <select id="cfg_smtp_secure" class="w-full text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
+                <option value="none" {{ 'selected' if smtp.secure == 'none' }}>Sin cifrado (Postfix 25)</option>
                 <option value="tls" {{ 'selected' if smtp.secure == 'tls' }}>STARTTLS (587)</option>
                 <option value="ssl" {{ 'selected' if smtp.secure == 'ssl' }}>SSL/TLS (465)</option>
-                <option value="none" {{ 'selected' if smtp.secure == 'none' }}>Sin cifrado</option>
               </select>
             </div>
           </div>
           <p class="text-[10px] text-slate-500 leading-relaxed">
-            En Gmail/Google Workspace debés usar una <strong>Contraseña de aplicación</strong> (16 caracteres), no tu clave normal. Al guardar, se aplica de inmediato sin reiniciar el servidor.
+            <strong>Postfix en el VPS:</strong> deja <em>Usuario</em> y <em>Contraseña</em> vacíos, puerto <strong>25</strong>, Seguridad <strong>Sin cifrado</strong> y usa la IP del host Docker{% if smtp.get('gateway_ip') %} (detectada: <code class="font-mono bg-white px-1 rounded">{{ smtp.get('gateway_ip') }}</code>){% endif %}. Si usás Gmail/externo, completa usuario y contraseña de aplicación.
           </p>
           <div class="flex items-center justify-between gap-2">
             <div id="smtpSaveMsg" class="text-[11px] font-medium"></div>
             <button type="button" id="btnSaveSmtp" onclick="saveSmtpConfig()" class="px-3.5 py-1.5 bg-slate-900 hover:bg-black text-white text-xs font-semibold rounded-lg transition-colors">
-              Guardar SMTP
+              Guardar Configuración
             </button>
           </div>
         </div>
@@ -903,7 +914,10 @@ function toggleSmtpPanel(forceOpen) {
 }
 
 function applySmtpPreset(provider) {
+  const hostInput = document.getElementById('cfg_smtp_host');
+  const gwIp = (hostInput && hostInput.dataset && hostInput.dataset.gateway) ? hostInput.dataset.gateway : '172.17.0.1';
   const presets = {
+    postfix: { host: gwIp, port: '25', secure: 'none', clearAuth: true },
     gmail: { host: 'smtp.gmail.com', port: '587', secure: 'tls' },
     hostinger: { host: 'smtp.hostinger.com', port: '465', secure: 'ssl' },
     zoho: { host: 'smtp.zoho.com', port: '465', secure: 'ssl' },
@@ -911,9 +925,13 @@ function applySmtpPreset(provider) {
   };
   const p = presets[provider];
   if (!p) return;
-  document.getElementById('cfg_smtp_host').value = p.host;
+  hostInput.value = p.host;
   document.getElementById('cfg_smtp_port').value = p.port;
   document.getElementById('cfg_smtp_secure').value = p.secure;
+  if (p.clearAuth) {
+    document.getElementById('cfg_smtp_user').value = '';
+    document.getElementById('cfg_smtp_password').value = '';
+  }
 }
 
 function updateSmtpStatusUI(st) {
@@ -926,20 +944,25 @@ function updateSmtpStatusUI(st) {
   if (st.configured) {
     bar.className = 'mb-5 rounded-xl border px-3.5 py-2.5 text-xs transition-colors bg-emerald-50/70 border-emerald-200 text-emerald-900';
     dot.className = 'w-2 h-2 rounded-full shrink-0 bg-emerald-500';
-    title.textContent = 'SMTP Activo';
-    sub.textContent = `· ${st.host}:${st.port} (${st.user})`;
+    if (st.mode === 'postfix') {
+      title.textContent = 'Postfix Activo';
+      sub.textContent = `· ${st.host}:${st.port} (Postfix sin autenticación)`;
+    } else {
+      title.textContent = 'SMTP Activo';
+      sub.textContent = `· ${st.host}:${st.port} (${st.user})`;
+    }
   } else {
     bar.className = 'mb-5 rounded-xl border px-3.5 py-2.5 text-xs transition-colors bg-amber-50 border-amber-200 text-amber-900';
     dot.className = 'w-2 h-2 rounded-full shrink-0 bg-amber-500';
-    title.textContent = 'SMTP sin configurar';
-    sub.textContent = '· Falta configurar el correo saliente para enviar pruebas y comunicados reales.';
+    title.textContent = 'Correo saliente sin detectar';
+    sub.textContent = '· No se detectó Postfix en puerto 25 desde el contenedor. Configura la IP de Postfix o SMTP.';
   }
-  if (st.has_password) {
-    const pwdInput = document.getElementById('cfg_smtp_password');
-    if (pwdInput) {
-      pwdInput.value = '';
-      pwdInput.placeholder = '•••••••• (guardada, dejar vacío para mantener)';
-    }
+  const pwdInput = document.getElementById('cfg_smtp_password');
+  if (pwdInput) {
+    pwdInput.value = '';
+    pwdInput.placeholder = st.has_password
+      ? '•••••••• (guardada, dejar vacío para mantener)'
+      : 'Opcional (vacía en Postfix)';
   }
 }
 
@@ -986,7 +1009,7 @@ async function saveSmtpConfig() {
     msgEl.textContent = '✕ Error de red al guardar la configuración SMTP.';
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Guardar SMTP';
+    btn.textContent = 'Guardar Configuración';
   }
 }
 

@@ -3283,29 +3283,31 @@ def admin_comunicados_preview():
 @admin_bp.route('/admin/comunicados/smtp', methods=['POST'])
 @require_login
 def admin_comunicados_smtp():
-    from ..mailer import get_smtp_status
+    from ..mailer import get_smtp_status, clear_smtp_detect_cache
     from .store import clear_settings_cache
 
     data = request.get_json(silent=True) if request.is_json else request.form
     data = data or {}
 
     smtp_host = (data.get('smtp_host') or '').strip()
-    smtp_port_raw = str(data.get('smtp_port') or '587').strip()
     smtp_user = (data.get('smtp_user') or '').strip()
     smtp_password = data.get('smtp_password') or ''
     smtp_from = (data.get('smtp_from') or '').strip()
-    smtp_secure = (data.get('smtp_secure') or 'tls').strip().lower()
+    default_port = '25' if not smtp_user else '587'
+    smtp_port_raw = str(data.get('smtp_port') or default_port).strip()
+    default_sec = 'none' if smtp_port_raw == '25' else 'tls'
+    smtp_secure = (data.get('smtp_secure') or default_sec).strip().lower()
 
-    if not smtp_host or not smtp_user:
+    if not smtp_host:
         return jsonify({
             'ok': False,
-            'message': 'Debes ingresar al menos el servidor SMTP y el usuario SMTP.',
+            'message': 'Debes ingresar el servidor Postfix/SMTP (ej: IP del servidor en puerto 25 o smtp.gmail.com).',
         }), 400
 
     if any('\r' in v or '\n' in v for v in (smtp_host, smtp_user, smtp_from)) or any(c.isspace() for c in smtp_host):
         return jsonify({
             'ok': False,
-            'message': 'Los campos SMTP no pueden contener saltos de línea ni espacios inválidos en el servidor.',
+            'message': 'Los campos SMTP/Postfix no pueden contener saltos de línea ni espacios inválidos en el servidor.',
         }), 400
 
     try:
@@ -3315,11 +3317,11 @@ def admin_comunicados_smtp():
     except (TypeError, ValueError):
         return jsonify({
             'ok': False,
-            'message': 'El puerto SMTP debe ser un número válido entre 1 y 65535 (ej: 587 o 465).',
+            'message': 'El puerto debe ser un número válido entre 1 y 65535 (ej: 25 para Postfix, 587 o 465 para SMTP).',
         }), 400
 
     if smtp_secure not in ('tls', 'ssl', 'none'):
-        smtp_secure = 'tls'
+        smtp_secure = default_sec
 
     if not smtp_from:
         smtp_from = f"Siyash Perfumería <{smtp_user}>" if '@' in smtp_user else 'Siyash Perfumería <contacto@siyash.cl>'
@@ -3331,19 +3333,24 @@ def admin_comunicados_smtp():
         set_setting(db, 'smtp_user', smtp_user)
         set_setting(db, 'smtp_from', smtp_from)
         set_setting(db, 'smtp_secure', smtp_secure)
-        if smtp_password:
+        if not smtp_user:
+            # Postfix / unauthenticated relay mode: clear stored SMTP password
+            set_setting(db, 'smtp_password', '')
+        elif smtp_password:
             set_setting(db, 'smtp_password', smtp_password)
         clear_settings_cache()
+        clear_smtp_detect_cache()
         status = get_smtp_status(db=db)
     finally:
         db.close()
 
     try:
         from ..audit import log_event
+        mode_desc = 'Postfix sin auth' if not smtp_user else f'SMTP usuario={smtp_user}'
         log_event(
             category='admin',
             action='smtp.config_updated',
-            details=f"SMTP actualizado: {smtp_host}:{smtp_port} ({smtp_secure.upper()}) usuario={smtp_user}",
+            details=f"Correo saliente actualizado: {smtp_host}:{smtp_port} ({smtp_secure.upper()}) {mode_desc}",
             severity='info',
             actor_type='admin',
             actor_id=session.get('user_id'),
@@ -3353,11 +3360,11 @@ def admin_comunicados_smtp():
     except Exception:
         pass
 
-    msg = (
-        f"Configuración SMTP guardada ({smtp_host}:{smtp_port}). Ya podés enviar un correo de prueba."
-        if status['configured']
-        else "Configuración guardada, pero aún falta ingresar la contraseña SMTP para poder enviar correos."
-    )
+    if status['configured']:
+        mode_label = 'Postfix / Relay' if status.get('mode') == 'postfix' else 'SMTP'
+        msg = f"Configuración {mode_label} guardada ({smtp_host}:{smtp_port}). Ya podés enviar un correo de prueba."
+    else:
+        msg = "Configuración guardada, pero ingresaste usuario SMTP sin contraseña. Ingresa la contraseña o deja el usuario vacío para Postfix sin autenticación."
     return jsonify({'ok': True, 'message': msg, 'smtp_status': status})
 
 
@@ -3406,8 +3413,8 @@ def admin_comunicados_enviar():
         smtp_status = get_smtp_status(db=db)
         if not smtp_status['configured']:
             flash(
-                f"No se puede difundir el comunicado porque el servidor SMTP no está configurado "
-                f"(faltan: {', '.join(smtp_status['missing'])}). Configúralo arriba en 'Configurar SMTP'.",
+                f"No se puede difundir el comunicado porque el servidor de correo no está configurado "
+                f"(faltan: {', '.join(smtp_status['missing'])}). Configúralo arriba en 'Configurar Correo'.",
                 'error',
             )
             return redirect(url_for('admin.admin_comunicados'))

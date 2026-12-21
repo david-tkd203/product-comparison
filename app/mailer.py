@@ -1,6 +1,9 @@
 import os
 import re
 import smtplib
+import socket
+import struct
+import time
 from email.header import Header
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
@@ -24,6 +27,69 @@ _SMTP_SETTING_KEYS = (
     'smtp_from',
     'smtp_secure',
 )
+
+_POSTFIX_CACHE = {'time': 0.0, 'host': None, 'gateway_ip': None, 'probed': []}
+
+
+def clear_smtp_detect_cache():
+    _POSTFIX_CACHE['time'] = 0.0
+    _POSTFIX_CACHE['host'] = None
+    _POSTFIX_CACHE['probed'] = []
+
+
+def _get_linux_default_gateway():
+    """Return the container's default gateway IPv4 (VPS host bridge IP) on Linux, or None."""
+    try:
+        with open('/proc/net/route', 'r', encoding='utf-8') as f:
+            for line in f.readlines()[1:]:
+                parts = line.strip().split()
+                if len(parts) >= 3 and parts[1] == '00000000':
+                    gw_hex = parts[2]
+                    if gw_hex != '00000000':
+                        return socket.inet_ntoa(struct.pack('<L', int(gw_hex, 16)))
+    except Exception:
+        pass
+    return None
+
+
+def _detect_local_postfix(timeout=0.8):
+    """
+    Auto-detect a reachable Postfix SMTP service on port 25 (localhost, Docker host gateway,
+    or container named 'postfix' on the shared network). Cached for 60s.
+    """
+    now = time.monotonic()
+    if (now - _POSTFIX_CACHE['time']) < 60.0 and _POSTFIX_CACHE['time'] > 0:
+        return _POSTFIX_CACHE['host'], _POSTFIX_CACHE['gateway_ip'], list(_POSTFIX_CACHE['probed'])
+
+    gw_ip = _get_linux_default_gateway()
+    candidates = ['127.0.0.1']
+    if gw_ip and gw_ip not in candidates:
+        candidates.append(gw_ip)
+    for host_name in ('host.docker.internal', 'postfix'):
+        if host_name not in candidates:
+            candidates.append(host_name)
+
+    detected = None
+    for host in candidates:
+        sock = None
+        try:
+            sock = socket.create_connection((host, 25), timeout=timeout)
+            detected = host
+            break
+        except Exception:
+            continue
+        finally:
+            if sock is not None:
+                try:
+                    sock.close()
+                except Exception:
+                    pass
+
+    _POSTFIX_CACHE['time'] = now
+    _POSTFIX_CACHE['host'] = detected
+    _POSTFIX_CACHE['gateway_ip'] = gw_ip
+    _POSTFIX_CACHE['probed'] = candidates
+    return detected, gw_ip, candidates
 
 
 def _load_smtp_settings_from_db(db=None):
@@ -70,38 +136,66 @@ def _strip_crlf(value):
 
 
 def get_smtp_config(db=None):
-    """Resolve effective SMTP configuration (DB settings override env vars)."""
+    """Resolve effective SMTP/Postfix configuration (DB overrides env; falls back to auto-detected Postfix)."""
     db_cfg = _load_smtp_settings_from_db(db=db)
 
     env_host = _strip_crlf(os.environ.get('SMTP_HOST', '') or SMTP_HOST or '')
-    env_port_raw = _strip_crlf(os.environ.get('SMTP_PORT', '') or str(SMTP_PORT or 587))
+    env_port_raw = _strip_crlf(os.environ.get('SMTP_PORT', ''))
     env_user = _strip_crlf(os.environ.get('SMTP_USER', '') or SMTP_USER or '')
     env_pass = os.environ.get('SMTP_PASSWORD', '') or SMTP_PASSWORD or ''
     env_from = _strip_crlf(os.environ.get('SMTP_FROM', '') or SMTP_FROM or 'Siyash Perfumería <contacto@siyash.cl>')
-    env_secure = _strip_crlf(os.environ.get('SMTP_SECURE', '') or SMTP_SECURE or 'tls').lower()
+    env_secure = _strip_crlf(os.environ.get('SMTP_SECURE', '')).lower()
 
-    host = _strip_crlf(db_cfg.get('smtp_host') or env_host).split()[0] if _strip_crlf(db_cfg.get('smtp_host') or env_host) else ''
-    port_raw = _strip_crlf(db_cfg.get('smtp_port') or env_port_raw)
+    has_db_host = bool(_strip_crlf(db_cfg.get('smtp_host', '')))
+    raw_host = _strip_crlf(db_cfg.get('smtp_host') or env_host)
+    host = raw_host.split()[0] if raw_host else ''
+
+    # If user explicitly saved an SMTP host in DB, respect DB user/password even when empty (Postfix relay mode)
+    if has_db_host:
+        user = _strip_crlf(db_cfg.get('smtp_user', ''))
+        password = db_cfg.get('smtp_password', '')
+        port_raw = _strip_crlf(db_cfg.get('smtp_port') or ('25' if not user else '587'))
+        secure = _strip_crlf(db_cfg.get('smtp_secure') or ('none' if port_raw == '25' else 'tls')).lower()
+        from_addr = _strip_crlf(db_cfg.get('smtp_from') or env_from)
+        source = 'db'
+        gateway_ip = _get_linux_default_gateway()
+        probed = []
+    elif host:
+        user = _strip_crlf(env_user)
+        password = env_pass
+        port_raw = _strip_crlf(env_port_raw or ('25' if not user else str(SMTP_PORT or 587)))
+        secure = _strip_crlf(env_secure or ('none' if (not user and port_raw == '25') else (SMTP_SECURE or 'tls'))).lower()
+        from_addr = _strip_crlf(db_cfg.get('smtp_from') or env_from)
+        source = 'env'
+        gateway_ip = _get_linux_default_gateway()
+        probed = []
+    else:
+        detected_host, gateway_ip, probed = _detect_local_postfix()
+        if detected_host:
+            host = detected_host
+            port_raw = '25'
+            user = ''
+            password = ''
+            secure = 'none'
+            from_addr = _strip_crlf(db_cfg.get('smtp_from') or env_from)
+            source = 'postfix_auto'
+        else:
+            port_raw = _strip_crlf(env_port_raw or '25')
+            user = _strip_crlf(env_user)
+            password = env_pass
+            secure = _strip_crlf(env_secure or 'none').lower()
+            from_addr = _strip_crlf(db_cfg.get('smtp_from') or env_from)
+            source = 'none'
+
     try:
         port = int(port_raw)
         if not (1 <= port <= 65535):
-            port = 587
+            port = 25 if not user else 587
     except (TypeError, ValueError):
-        port = 587
+        port = 25 if not user else 587
 
-    user = _strip_crlf(db_cfg.get('smtp_user') or env_user)
-    password = db_cfg.get('smtp_password') or env_pass
-    from_addr = _strip_crlf(db_cfg.get('smtp_from') or env_from)
-    secure = _strip_crlf(db_cfg.get('smtp_secure') or env_secure or 'tls').lower()
     if secure not in ('tls', 'ssl', 'none'):
-        secure = 'tls'
-
-    if db_cfg.get('smtp_host') or db_cfg.get('smtp_user') or db_cfg.get('smtp_password'):
-        source = 'db'
-    elif env_host or env_user or env_pass:
-        source = 'env'
-    else:
-        source = 'none'
+        secure = 'none' if port == 25 else 'tls'
 
     return {
         'host': host,
@@ -111,21 +205,24 @@ def get_smtp_config(db=None):
         'from_addr': from_addr,
         'secure': secure,
         'source': source,
+        'auth_enabled': bool(user),
+        'gateway_ip': gateway_ip or '',
+        'probed': probed,
     }
 
 
 def get_smtp_status(db=None):
-    """Return a safe, password-free summary of SMTP configuration status."""
+    """Return a safe, password-free summary of Postfix/SMTP configuration status."""
     cfg = get_smtp_config(db=db)
     missing = []
     if not cfg['host']:
-        missing.append('servidor (SMTP_HOST)')
-    if not cfg['user']:
-        missing.append('usuario (SMTP_USER)')
-    if not cfg['password']:
+        missing.append('servidor Postfix/SMTP (SMTP_HOST)')
+    elif cfg['user'] and not cfg['password']:
         missing.append('contraseña (SMTP_PASSWORD)')
+    mode = 'postfix' if (cfg['host'] and not cfg['user']) else ('smtp_auth' if cfg['host'] else 'none')
     return {
         'configured': len(missing) == 0,
+        'mode': mode,
         'missing': missing,
         'host': cfg['host'],
         'port': cfg['port'],
@@ -134,6 +231,8 @@ def get_smtp_status(db=None):
         'from_addr': cfg['from_addr'],
         'secure': cfg['secure'],
         'source': cfg['source'],
+        'gateway_ip': cfg.get('gateway_ip') or '',
+        'probed': cfg.get('probed') or [],
     }
 
 
@@ -198,19 +297,20 @@ def send_email_detailed(to_email, subject, html_content, attachments=None, text_
 
     clean_subject = _strip_crlf(subject or 'Siyash Perfumería') or 'Siyash Perfumería'
     cfg = get_smtp_config(db=db)
-    missing = []
     if not cfg['host']:
-        missing.append('SMTP_HOST')
-    if not cfg['user']:
-        missing.append('SMTP_USER')
-    if not cfg['password']:
-        missing.append('SMTP_PASSWORD')
-    if missing:
+        probed_str = ', '.join(f"{h}:25" for h in (cfg.get('probed') or []))
+        gw_hint = f" (IP gateway Docker detectada: {cfg['gateway_ip']})" if cfg.get('gateway_ip') else ''
         detail = (
-            f"Servidor SMTP no configurado (faltan: {', '.join(missing)}). "
-            "Configura tus credenciales SMTP en el panel o en Dokploy para enviar correos reales."
+            f"No se detectó Postfix accesible desde el contenedor (se probó: {probed_str or '127.0.0.1:25'}){gw_hint}. "
+            "Si Postfix corre en el VPS, asegúrate de que escuche en la interfaz Docker (inet_interfaces = all o la IP del bridge) "
+            "y permita la subred Docker en mynetworks, o indica la IP/host de Postfix en el panel (puerto 25, sin usuario ni clave)."
         )
-        print(f"[MAILER NOT CONFIGURED] Cannot send '{clean_subject}' to <{recipient}>: missing {', '.join(missing)}")
+        print(f"[MAILER NOT CONFIGURED] Cannot send '{clean_subject}' to <{recipient}>: no Postfix/SMTP host reachable ({probed_str})")
+        return False, detail, 'smtp_not_configured'
+
+    if cfg['user'] and not cfg['password']:
+        detail = "Ingresaste usuario SMTP pero falta la contraseña. Si usas Postfix sin autenticación, deja el campo Usuario vacío."
+        print(f"[MAILER NOT CONFIGURED] Cannot send '{clean_subject}' to <{recipient}>: missing SMTP_PASSWORD for user {cfg['user']}")
         return False, detail, 'smtp_not_configured'
 
     encoded_from, envelope_from = _format_from_and_envelope(cfg['from_addr'], cfg['user'])
@@ -248,30 +348,40 @@ def send_email_detailed(to_email, subject, html_content, attachments=None, text_
         else:
             server = smtplib.SMTP(cfg['host'], cfg['port'], timeout=15)
             server.ehlo()
-            if cfg['secure'] != 'none':
-                server.starttls()
-                server.ehlo()
+            if cfg['secure'] == 'tls':
+                # Mandatory STARTTLS when authenticating with credentials; opportunistic for passwordless Postfix
+                if cfg['user'] or server.has_extn('starttls'):
+                    server.starttls()
+                    server.ehlo()
 
-        server.login(cfg['user'], cfg['password'])
+        if cfg['user']:
+            server.login(cfg['user'], cfg['password'])
+
         refused = server.sendmail(envelope_from, [recipient], msg.as_string())
         if refused:
-            detail = f"El servidor SMTP rechazó el destinatario {recipient}: {refused}"
+            detail = f"El servidor de correo rechazó el destinatario {recipient}: {refused}"
             print(f"[MAILER ERROR] {detail}")
             return False, detail, 'smtp_recipient_refused'
 
-        print(f"[MAILER] Email '{clean_subject}' successfully sent to <{recipient}> via {cfg['host']}:{cfg['port']}.")
-        return True, f"Correo enviado correctamente a {recipient} vía {cfg['host']}:{cfg['port']}.", 'sent'
+        mode_label = 'Postfix' if not cfg['user'] else 'SMTP'
+        print(f"[MAILER] Email '{clean_subject}' successfully sent to <{recipient}> via {mode_label} {cfg['host']}:{cfg['port']}.")
+        return True, f"Correo enviado correctamente a {recipient} vía {mode_label} ({cfg['host']}:{cfg['port']}).", 'sent'
 
     except smtplib.SMTPAuthenticationError as e:
         smtp_err = e.smtp_error.decode('utf-8', errors='replace') if isinstance(e.smtp_error, bytes) else str(e.smtp_error)
         detail = (
             f"Error de autenticación SMTP ({e.smtp_code}): verifica usuario y contraseña "
-            f"(en Gmail/Google Workspace debes usar una Contraseña de Aplicación). Detalle: {smtp_err}"
+            f"(en Gmail/Google Workspace debes usar una Contraseña de Aplicación; en Postfix local deja usuario y clave vacíos). Detalle: {smtp_err}"
         )
         print(f"[MAILER AUTH ERROR] {recipient}: {e}")
         return False, detail, 'smtp_auth_error'
     except smtplib.SMTPRecipientsRefused as e:
-        detail = f"El servidor rechazó el correo destinatario {recipient}: {e}"
+        raw_err = str(e)
+        hint = (
+            " Si usas Postfix en el servidor, agrega la subred Docker a `mynetworks` en /etc/postfix/main.cf."
+            if 'relay access denied' in raw_err.lower() else ''
+        )
+        detail = f"El servidor rechazó el correo destinatario {recipient}: {raw_err}.{hint}"
         print(f"[MAILER RECIPIENT ERROR] {recipient}: {e}")
         return False, detail, 'smtp_recipient_refused'
     except smtplib.SMTPSenderRefused as e:
