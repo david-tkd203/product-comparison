@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime
 from flask import Blueprint, current_app, render_template, request, jsonify, flash, redirect, url_for, make_response, session
 from ..db import get_db, rebuild_storefront_cache, set_setting
-from ..utils import require_login, _norm_genero, parse_excel, AROMA_FAMILIES, _classify_family
+from ..utils import require_login, _norm_genero, parse_excel, AROMA_FAMILIES, _classify_family, infer_aroma_family
 from .. import csrf
 
 admin_bp = Blueprint('admin', __name__)
@@ -164,10 +164,9 @@ def upload():
                     continue
                 uploaded_skus_lower.add(sku_val.lower())
 
-                fams = _classify_family({'salida': [str(row.get('nombre', ''))]})
-                aroma = fams[0] if fams else None
                 nombre_val = str(row['nombre']).strip()
                 linea_val = str(row.get('linea', '')).strip()[:100]
+                aroma, _aroma_src = infer_aroma_family(nombre=nombre_val, linea=linea_val)
                 ean_val = str(row.get('ean', '')).strip()[:50]
                 if ean_val.lower() == 'nan': ean_val = ''
                 genero_val = str(_norm_genero(row.get('genero', ''))).strip()[:50]
@@ -179,7 +178,7 @@ def upload():
                                VALUES (%s, %s, %s, %s, %s, %s, %s)
                                ON DUPLICATE KEY UPDATE nombre=VALUES(nombre), linea=VALUES(linea),
                                ean=COALESCE(NULLIF(VALUES(ean), ''), ean), genero=VALUES(genero), formato=VALUES(formato),
-                               aroma_family=COALESCE(aroma_family, VALUES(aroma_family))''',
+                               aroma_family=COALESCE(NULLIF(TRIM(aroma_family), ''), VALUES(aroma_family))''',
                        [sku_val, nombre_val, linea_val, ean_val,
                         genero_val, formato_val, aroma])
                 cur.execute('INSERT INTO prices (sku, import_date, precio) VALUES (%s, %s, %s) ON DUPLICATE KEY UPDATE precio = VALUES(precio)',
@@ -534,7 +533,7 @@ def compare():
 def admin_inventario():
     query = request.args.get('q', '').strip()
     tab = request.args.get('tab', 'todos').strip().lower()
-    if tab not in ('todos', 'disponibles', 'no_disponibles'):
+    if tab not in ('todos', 'disponibles', 'no_disponibles', 'sin_familia'):
         tab = 'todos'
     try:
         page = max(1, int(request.args.get('page', 1) or 1))
@@ -543,59 +542,134 @@ def admin_inventario():
     per_page = 50
 
     db = get_db()
-    from ..db import _get_margen, _get_costo_envio, _get_incluir_envio
-    margen = _get_margen(db)
-    costo_envio = _get_costo_envio(db)
-    incluir_envio = _get_incluir_envio(db)
-    cur = db.cursor(dictionary=True)
+    cur = None
+    try:
+        from ..db import _get_margen, _get_costo_envio, _get_incluir_envio
+        margen = _get_margen(db)
+        costo_envio = _get_costo_envio(db)
+        incluir_envio = _get_incluir_envio(db)
+        cur = db.cursor(dictionary=True)
 
-    # Optimized: Removed JOIN prices
-    sql = '''SELECT p.sku, p.ean, p.nombre, p.linea, p.genero, p.stock, p.is_active, p.aroma_family,
-                    p.precio_mayorista AS precio_mayor,
-                    p.precio_venta
-             FROM products p
-             WHERE 1=1'''
-    params = []
-    if tab == 'disponibles':
-        sql += ' AND p.is_active = 1 AND COALESCE(p.stock, 0) > 0'
-    elif tab == 'no_disponibles':
-        sql += ' AND (COALESCE(p.is_active, 0) = 0 OR COALESCE(p.stock, 0) <= 0)'
+        # Optimized: Removed JOIN prices
+        sql = '''SELECT p.sku, p.ean, p.nombre, p.linea, p.genero, p.stock, p.is_active, p.aroma_family,
+                        p.precio_mayorista AS precio_mayor,
+                        p.precio_venta
+                 FROM products p
+                 WHERE 1=1'''
+        params = []
+        if tab == 'disponibles':
+            sql += ' AND p.is_active = 1 AND COALESCE(p.stock, 0) > 0'
+        elif tab == 'no_disponibles':
+            sql += ' AND (COALESCE(p.is_active, 0) = 0 OR COALESCE(p.stock, 0) <= 0)'
+        elif tab == 'sin_familia':
+            sql += " AND (p.aroma_family IS NULL OR TRIM(p.aroma_family) = '')"
 
-    if query:
-        sql += ' AND (p.nombre LIKE %s OR p.sku LIKE %s OR p.linea LIKE %s OR (p.ean IS NOT NULL AND p.ean LIKE %s))'
-        like = f'%{query}%'
-        params.extend([like, like, like, like])
-    sql += ' ORDER BY p.linea, p.nombre'
+        if query:
+            sql += ' AND (p.nombre LIKE %s OR p.sku LIKE %s OR p.linea LIKE %s OR (p.ean IS NOT NULL AND p.ean LIKE %s))'
+            like = f'%{query}%'
+            params.extend([like, like, like, like])
+        sql += ' ORDER BY p.linea, p.nombre'
 
-    cur.execute(f'SELECT COUNT(*) AS cnt FROM ({sql}) AS t', params)
-    total = cur.fetchone()['cnt']
-    total_pages = (total + per_page - 1) // per_page if total else 1
-    page = min(page, total_pages)
-    offset = (page - 1) * per_page
-    cur.execute(f'{sql} LIMIT %s OFFSET %s', params + [per_page, offset])
-    products = cur.fetchall()
-    for p in products:
-        p['genero_norm'] = _norm_genero(p.get('genero'))
+        cur.execute(f'SELECT COUNT(*) AS cnt FROM ({sql}) AS t', params)
+        total = cur.fetchone()['cnt']
+        total_pages = (total + per_page - 1) // per_page if total else 1
+        page = min(page, total_pages)
+        offset = (page - 1) * per_page
+        cur.execute(f'{sql} LIMIT %s OFFSET %s', params + [per_page, offset])
+        products = cur.fetchall()
+        for p in products:
+            p['genero_norm'] = _norm_genero(p.get('genero'))
 
-    cur.execute('''
-        SELECT
-            COUNT(*) AS c_todos,
-            SUM(CASE WHEN is_active = 1 AND COALESCE(stock, 0) > 0 THEN 1 ELSE 0 END) AS c_disponibles,
-            SUM(CASE WHEN COALESCE(is_active, 0) = 0 OR COALESCE(stock, 0) <= 0 THEN 1 ELSE 0 END) AS c_no_disponibles
-        FROM products
-    ''')
-    counts_row = cur.fetchone() or {}
-    total_catalogo = int(counts_row.get('c_todos') or 0)
-    activos = int(counts_row.get('c_disponibles') or 0)
-    no_disponibles = int(counts_row.get('c_no_disponibles') or 0)
-    db.close()
+        cur.execute('''
+            SELECT
+                COUNT(*) AS c_todos,
+                SUM(CASE WHEN is_active = 1 AND COALESCE(stock, 0) > 0 THEN 1 ELSE 0 END) AS c_disponibles,
+                SUM(CASE WHEN COALESCE(is_active, 0) = 0 OR COALESCE(stock, 0) <= 0 THEN 1 ELSE 0 END) AS c_no_disponibles,
+                SUM(CASE WHEN aroma_family IS NULL OR TRIM(aroma_family) = '' THEN 1 ELSE 0 END) AS c_sin_familia
+            FROM products
+        ''')
+        counts_row = cur.fetchone() or {}
+        total_catalogo = int(counts_row.get('c_todos') or 0)
+        activos = int(counts_row.get('c_disponibles') or 0)
+        no_disponibles = int(counts_row.get('c_no_disponibles') or 0)
+        sin_familia = int(counts_row.get('c_sin_familia') or 0)
+    finally:
+        if cur is not None:
+            try:
+                cur.close()
+            except Exception:
+                pass
+        db.close()
 
     return render_template('inventario.html', products=products, query=query, tab=tab,
                            total=total, total_catalogo=total_catalogo,
                            page=page, per_page=per_page, total_pages=total_pages,
                            margen_tienda=margen, costo_envio=costo_envio, incluir_envio=incluir_envio,
-                           activos=activos, no_disponibles=no_disponibles,
+                           activos=activos, no_disponibles=no_disponibles, sin_familia=sin_familia,
                            familias=sorted(AROMA_FAMILIES.keys()))
+
+
+@admin_bp.route('/admin/inventario/obtener-familias', methods=['POST'])
+@require_login
+def admin_obtener_familias():
+    from ..olfactory import backfill_missing_aroma_families
+    db = get_db()
+    try:
+        stats = backfill_missing_aroma_families(db, online_lookup=True, online_limit=60)
+    finally:
+        db.close()
+
+    try:
+        from .store import clear_store_cache
+        clear_store_cache()
+    except Exception:
+        pass
+
+    by_src = stats.get('by_source') or {}
+    updated = stats.get('updated', 0)
+    remaining = stats.get('remaining', 0)
+    checked = stats.get('checked', 0)
+
+    try:
+        from ..audit import log_event
+        log_event(
+            category='admin',
+            action='inventario.aroma_families_backfill',
+            details=f"Familias obtenidas: {updated}/{checked} (restantes={remaining}, fuentes={by_src})",
+            severity='info',
+            actor_type='admin',
+            actor_id=session.get('user_id'),
+            actor_name=session.get('username'),
+            target='products:aroma_family',
+        )
+    except Exception:
+        pass
+
+    if checked == 0:
+        flash('Todos los perfumes ya tienen familia olfativa asignada.', 'success')
+        return redirect(url_for('admin.admin_inventario'))
+
+    parts = []
+    n_notes = (by_src.get('aromas', 0) + by_src.get('body_html', 0))
+    if n_notes:
+        parts.append(f'{n_notes} desde notas/descripciones')
+    if by_src.get('signature', 0):
+        parts.append(f"{by_src['signature']} desde catálogo olfativo")
+    if by_src.get('name_keywords', 0):
+        parts.append(f"{by_src['name_keywords']} desde nombre")
+    if by_src.get('online', 0):
+        parts.append(f"{by_src['online']} desde búsqueda online")
+    breakdown = f" ({', '.join(parts)})" if parts else ''
+
+    if updated > 0:
+        msg = f"Se obtuvo la familia olfativa de {updated} perfumes{breakdown}."
+        if remaining > 0:
+            msg += f" Quedan {remaining} sin identificar (podés revisarlos en la pestaña 'Sin familia')."
+        flash(msg, 'success')
+    else:
+        flash(f"No se pudieron identificar automáticamente los {remaining} perfumes restantes. Podés asignar su familia manualmente abajo.", 'error')
+
+    return redirect(url_for('admin.admin_inventario', tab='sin_familia' if remaining > 0 else 'todos'))
 
 @admin_bp.route('/admin/activar-todo')
 @require_login

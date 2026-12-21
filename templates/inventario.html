@@ -17,6 +17,13 @@
         <svg class="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
         Activar catálogo completo
       </a>
+      <form method="post" action="/admin/inventario/obtener-familias" class="inline-block" onsubmit="var b=this.querySelector('button'); b.disabled=true; b.innerText='Obteniendo familias...';">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+        <button type="submit" class="inline-flex items-center justify-center px-4 py-2 bg-amber-600 text-white text-xs font-medium rounded hover:bg-amber-700 transition-colors shadow-sm" title="Completa automáticamente la familia olfativa de los perfumes vacíos usando notas, descripciones, catálogo olfativo y búsqueda online">
+          <svg class="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"></path></svg>
+          Obtener familias olfativas{% if sin_familia is defined and sin_familia > 0 %} ({{ sin_familia }}){% endif %}
+        </button>
+      </form>
       <a href="/admin/sync-shopify" class="inline-flex items-center justify-center px-4 py-2 bg-emerald-600 text-white text-xs font-medium rounded hover:bg-emerald-700 transition-colors shadow-sm" title="Sincronizar productos activos con Shopify vía API (con EAN y metacampos)">
         <svg class="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
         Sincronizar a Shopify (API)
@@ -115,6 +122,10 @@
   <a href="/admin/inventario?tab=no_disponibles{% if query %}&q={{ query | urlencode }}{% endif %}" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors {{ 'bg-rose-600 text-white shadow-sm' if current_tab == 'no_disponibles' else 'bg-white border border-rose-200 text-rose-700 hover:bg-rose-50' }}">
     <span>No disponibles</span>
     <span class="px-1.5 py-0.5 rounded text-[10px] {{ 'bg-white/20 text-white' if current_tab == 'no_disponibles' else 'bg-rose-100 text-rose-700' }}">{{ no_disponibles if no_disponibles is defined else 0 }}</span>
+  </a>
+  <a href="/admin/inventario?tab=sin_familia{% if query %}&q={{ query | urlencode }}{% endif %}" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors {{ 'bg-amber-600 text-white shadow-sm' if current_tab == 'sin_familia' else 'bg-white border border-amber-200 text-amber-800 hover:bg-amber-50' }}">
+    <span>Sin familia olfativa</span>
+    <span class="px-1.5 py-0.5 rounded text-[10px] {{ 'bg-white/20 text-white' if current_tab == 'sin_familia' else 'bg-amber-100 text-amber-800' }}">{{ sin_familia if sin_familia is defined else 0 }}</span>
   </a>
 </div>
 
@@ -227,6 +238,8 @@
     No hay perfumes no disponibles en este momento.
   {% elif current_tab == 'disponibles' and not query %}
     No hay perfumes disponibles en tienda en este momento.
+  {% elif current_tab == 'sin_familia' and not query %}
+    ¡Excelente! Todos los perfumes ya tienen familia olfativa asignada.
   {% else %}
     Sin resultados. Probá con otros filtros.
   {% endif %}

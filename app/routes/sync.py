@@ -179,8 +179,10 @@ def sync_silk():
     db = get_db()
     try:
         added, error = _sync_shopify(db, 'silk_products', 'https://silkperfumes.cl')
+        extracted = 0
         if not error:
             _match_by_name(db, 'silk_matches', 'silk_products', 'sku_silk')
+            extracted = _extract_aromas(db, 'silk_products')
             rebuild_storefront_cache(db)
     finally:
         db.close()
@@ -189,7 +191,7 @@ def sync_silk():
     elif added == 0:
         flash('No se encontraron productos en silkperfumes.cl', 'warning')
     else:
-        flash(f'Sincronizados {added} productos de silkperfumes.cl', 'success')
+        flash(f'Sincronizados {added} productos, {extracted} con aromas de silkperfumes.cl', 'success')
     return redirect(url_for('admin.retail'))
 
 @sync_bp.route('/sync-multimarca')

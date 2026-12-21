@@ -159,7 +159,7 @@ def rebuild_storefront_cache(db):
         LEFT JOIN silk_matches smk ON smk.sku_wholesale = p.sku
         LEFT JOIN silk_products sp ON sp.sku = smk.sku_silk
         SET p.imagen = COALESCE(NULLIF(cp.imagen, ''), NULLIF(mp.imagen, ''), NULLIF(sp.imagen, '')),
-            p.aromas = COALESCE(cp.aromas, mp.aromas)
+            p.aromas = COALESCE(NULLIF(cp.aromas, ''), NULLIF(mp.aromas, ''), NULLIF(sp.aromas, ''), p.aromas)
     ''')
     
     # Pre-calculate prices (wholesale * margin + shipping_cost if free shipping mode is active)
@@ -219,6 +219,13 @@ def rebuild_storefront_cache(db):
 
     db.commit()
     cur.close()
+
+    # Auto-populate missing olfactory families from aromas, descriptions, and curated signatures
+    try:
+        from .olfactory import backfill_missing_aroma_families
+        backfill_missing_aroma_families(db, online_lookup=False)
+    except Exception:
+        pass
 
 def init_db():
     db = get_db()
@@ -327,6 +334,7 @@ def init_db():
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
     ''')
     _add_column_if_missing(cur, 'silk_products', 'body_html', 'LONGTEXT')
+    _add_column_if_missing(cur, 'silk_products', 'aromas', 'TEXT')
     cur.execute('''
         CREATE TABLE IF NOT EXISTS silk_matches (
             sku_wholesale VARCHAR(50) PRIMARY KEY,

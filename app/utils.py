@@ -254,123 +254,14 @@ def parse_excel(filepath):
     data = data[['linea', 'nombre', 'sku', 'ean', 'genero', 'formato', 'precio']]
     return data
 
-AROMA_FAMILIES = {
-    'Cítrica': ['limón', 'lima', 'naranja', 'pomelo', 'bergamota', 'mandarina', 'toronja',
-                'cítrico', 'citrus', 'cidra', 'yuzu', 'neroli', 'petitgrain', 'verbena',
-                'tangerina', 'clementina', 'kumquat', 'limoncello', 'citronela', 'calamansí',
-                'naranja sanguina'],
-    
-    'Floral': ['rosa', 'jazmín', 'violeta', 'lirio', 'flor', 'gardenia', 'magnolia',
-               'peonía', 'peonia', 'azahar', 'geranio', 'ylang', 'azucena', 'fresia',
-               'narciso', 'jacinto', 'mimosa', 'camelia', 'loto', 'orquídea', 'tuberosa',
-               'lavanda', 'madreselva', 'iris', 'clavel', 'crisantemo', 'dalia',
-               'floral', 'caléndula', 'margarita', 'heliotropo', 'frangipani', 'nardos',
-               'flor de loto', 'flor de almendro', 'flor de cerezo', 'osmanthus', 'pétalo',
-               'amapola', 'flor de manzano', 'flor del peral'],
-               
-    'Amaderada': ['cedro', 'sándalo', 'pino', 'pachulí', 'patchouli', 'madera', 'vetiver',
-                  'roble', 'abedul', 'caoba', 'secuoya', 'palo', 'sándal', 'guayaco',
-                  'ébano', 'nogal', 'teca', 'cachemira', 'oud', 'agarwood', 'akigalawood',
-                  'abeto', 'cálamo', 'ciprés', 'musgo', 'encina', 'haya', 'arce', 'bambú',
-                  'maderas', 'woody', 'bois', 'bosque'],
-                  
-    'Oriental / Especiada': ['vainilla', 'ámbar', 'incienso', 'mirra', 'benjuí', 'canela', 'clavo',
-                 'nuez moscada', 'cardamomo', 'pimienta', 'almizcle', 'resina', 'opoponax',
-                 'bálsamo', 'tolú', 'estoraque', 'azafrán', 'comino', 'cúrcuma',
-                 'especia', 'especiado', 'ambarado', 'oriental', 'almizcl', 'ambreta',
-                 'anís', 'regaliz', 'inciens', 'tabaco', 'cumarina', 'haba tonka',
-                 'cachemir', 'jengibre', 'cilantro', 'pimentón', 'masala', 'clavo de olor'],
-                 
-    'Fougère / Aromática': ['fougère', 'fougere', 'helecho', 'musgo de roble', 'salvia',
-                'hierba', 'herbal', 'tomillo', 'romero', 'albahaca', 'aromática', 'aromático',
-                'artemisa', 'abrótano', 'ajenjo', 'absenta', 'eucalipto', 'menta', 'yerbabuena',
-                'laurel', 'hoja', 'té', 'mate', 'orégano', 'estragón', 'angélica', 'hinojo'],
-                
-    'Chipre / Cuero': ['chipre', 'chypre', 'cuero', 'gamuz', 'gamuza', 'brea', 'alquitrán',
-               'ahumado', 'phenol', 'castóreo', 'civet', 'algalia', 'coriáceo',
-               'labdanum', 'jara', 'musgo de encina', 'abedul', 'leather', 'cuir', 'humo',
-               'tabaco rubio', 'incienso ahumado'],
-               
-    'Gourmand / Frutal': ['caramelo', 'chocolate', 'café', 'miel', 'azúcar', 'praliné', 'avellana',
-                 'cacao', 'dulce', 'goloso', 'gourmand', 'almendra', 'coco', 'leche',
-                 'nata', 'crema', 'caramel', 'toffee', 'mazapán', 'turrón', 'chicle',
-                 'algodón de azúcar', 'galleta', 'ron', 'whisky', 'licor',
-                 'cereza', 'frutilla', 'fresa', 'frambuesa', 'arándano', 'mora',
-                 'manzana', 'pera', 'melocotón', 'durazno', 'ciruela', 'cassis',
-                 'grosella', 'piña', 'maracuyá', 'mango', 'higo', 'sandía', 'melón',
-                 'fruta', 'frutal', 'kiwi', 'papaya', 'guayaba', 'lichi', 'zarzamora',
-                 'champaña', 'cognac', 'amaretto'],
-                 
-    'Acuática / Fresca': ['mar', 'marino', 'agua', 'acuática', 'acuático', 'brisa', 'ozono',
-                 'salado', 'sal', 'algas', 'calone', 'cascalone', 'hielo', 'glaciar',
-                 'lluvia', 'rocío', 'fresco', 'acuoso', 'loto de agua', 'nenúfar',
-                 'bambú de agua']
-}
-
-def _classify_family(notas_dict):
-    families = set()
-    all_notes = []
-    for key in ('salida', 'corazon', 'fondo', 'general'):
-        all_notes.extend(notas_dict.get(key, []))
-    all_text = ' '.join(all_notes).lower()
-    for family, keywords in AROMA_FAMILIES.items():
-        for kw in keywords:
-            if kw in all_text:
-                families.add(family)
-                break
-    return sorted(families)
-
-def _parse_notas_list(raw):
-    raw = raw.strip().rstrip('.,;:')
-    raw = re.sub(r'\s+(?:y|e)\s*$', '', raw)
-    items = [x.strip().lower() for x in re.split(r'\s*,\s*|\s+y\s+|\s+e\s+', raw) if x.strip()]
-    return [i for i in items if len(i) > 2 and not i.startswith('nota')]
-
-def _extract_aromas(db, table='cosmetic_products'):
-    from .db import _query
-    rows = _query(db, f"SELECT sku, body_html, nombre FROM {table} WHERE body_html IS NOT NULL AND body_html != '' AND aromas IS NULL").fetchall()
-    extracted = 0
-    for r in rows:
-        html = r['body_html']
-        text = re.sub(r'<[^>]+>', ' ', html)
-        text = re.sub(r'\s+', ' ', text).strip()
-        
-        notas = {'salida': [], 'corazon': [], 'fondo': [], 'general': []}
-        
-        block_start = re.search(r'(?:las?\s+)?(?:contiene\s+)?(?:con\s+)?notas?\s+de\s+salida', text, re.IGNORECASE)
-        if block_start:
-            block = text[block_start.start():]
-            m_salida = re.search(r'notas?\s+de\s+salida\s*(?:son|de|:)?\s*(.+?)(?=\s*(?:las?\s+)?(?:la\s+)?(?:con\s+)?(?:y\s+)?notas?\s+d[ee]l?\s+coraz|\s*(?:las?\s+)?(?:con\s+)?(?:y\s+)?notas?\s+de\s+fondo|\s*$)', block, re.IGNORECASE)
-            if m_salida: notas['salida'] = _parse_notas_list(m_salida.group(1))
-            m_corazon = re.search(r'notas?\s+d[ee]l?\s+coraz[oó]n\s*(?:son|de|:|es)?\s*(.+?)(?=\s*(?:las?\s+)?(?:con\s+)?(?:y\s+)?notas?\s+de\s+fondo|\s*$)', block, re.IGNORECASE)
-            if m_corazon: notas['corazon'] = _parse_notas_list(m_corazon.group(1))
-            m_fondo = re.search(r'notas?\s+de\s+fondo\s*(?:son|de|:)?\s*(.+?)(?=\s*(?:<|\.\s*[A-ZÁÉÍÓÚ]|\s*\n\s*\n|\s*$))', block, re.IGNORECASE)
-            if m_fondo: notas['fondo'] = _parse_notas_list(m_fondo.group(1))
-        
-        if not notas['salida'] and not notas['corazon'] and not notas['fondo']:
-            m_familia = re.search(r'familia olfativa[\s:]*(.+?)(?:\.|\n|$)', text, re.IGNORECASE)
-            if m_familia:
-                notas['general'].extend(_parse_notas_list(m_familia.group(1)))
-            m_notas = re.search(r'notas principales[\s:]*(.+?)(?:\.|\n|$)', text, re.IGNORECASE)
-            if m_notas:
-                notas['general'].extend(_parse_notas_list(m_notas.group(1)))
-        
-        if not any(notas.values()):
-            found = set()
-            text_lower = text.lower() + " " + r['nombre'].lower()
-            for fam, keywords in AROMA_FAMILIES.items():
-                for kw in keywords:
-                    if kw in text_lower:
-                        found.add(kw)
-            if found:
-                notas['general'] = list(found)
-
-        if any(notas.values()):
-            _query(db, f'UPDATE {table} SET aromas = %s WHERE sku = %s',
-                   [json.dumps(notas, ensure_ascii=False), r['sku']])
-            extracted += 1
-
-    return extracted
+from .olfactory import (
+    AROMA_FAMILIES,
+    _classify_family,
+    _parse_notas_list,
+    _extract_aromas_for_table as _extract_aromas,
+    infer_aroma_family,
+    backfill_missing_aroma_families,
+)
 
 def _paginate(sql, params, page, per_page):
     page = max(1, page)
