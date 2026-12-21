@@ -526,9 +526,9 @@
       // 3-tier transparent breakdown: NORMAL $old (strikethrough) · OFERTA $current
       const oldLabel = formatCLP(oldPrice);
       const offerLabel = `OFERTA ${formatCLP(currentPrice)}`;
-      const fSize = Math.round(17 * scale);
-      const oldFont = `400 ${fSize}px ${typo.sans}`;
-      const offerFont = `500 ${Math.round(13 * scale)}px ${typo.sans}`;
+      const fSize = Math.round(24 * scale);
+      const oldFont = `500 ${fSize}px ${typo.sans}`;
+      const offerFont = `600 ${Math.round(18 * scale)}px ${typo.sans}`;
 
       ctx.save();
       ctx.font = oldFont;
@@ -536,7 +536,7 @@
       ctx.font = offerFont;
       const sepText = '  ·  ';
       const sepW = ctx.measureText(sepText).width;
-      const offerW = measureTrackedWidth(ctx, offerLabel, 2.2 * scale);
+      const offerW = measureTrackedWidth(ctx, offerLabel, 2.4 * scale);
       const totalW = oldW + sepW + offerW;
 
       let startX = x - totalW / 2;
@@ -548,26 +548,26 @@
       ctx.fillStyle = p.muted;
       ctx.textAlign = 'left';
       ctx.fillText(sepText, startX + oldW, curY - 1);
-      ctx.fillStyle = p.kicker;
-      drawTrackedTextAligned(ctx, offerLabel, startX + oldW + sepW, curY - 1, 2.2 * scale, 'left');
+      ctx.fillStyle = p.subtitle;
+      drawTrackedTextAligned(ctx, offerLabel, startX + oldW + sepW, curY - 1, 2.4 * scale, 'left');
       ctx.restore();
 
-      curY += Math.round(44 * scale);
+      curY += Math.round(62 * scale);
     } else if (hasCompare || (hasCoupon && hasCurrent && couponCalc.discountAmt > 0)) {
       const refPrice = hasCompare ? oldPrice : currentPrice;
       const prefix = hasCompare ? 'ANTES ' : 'NORMAL ';
       const refStr = formatCLP(refPrice);
-      const fLabel = Math.round(12 * scale);
-      const fNum = Math.round(19 * scale);
-      const labelFont = `500 ${fLabel}px ${typo.sans}`;
-      const numFont = `400 ${fNum}px ${typo.sans}`;
+      const fLabel = Math.round(17 * scale);
+      const fNum = Math.round(27 * scale);
+      const labelFont = `600 ${fLabel}px ${typo.sans}`;
+      const numFont = `500 ${fNum}px ${typo.sans}`;
 
       ctx.save();
       ctx.font = labelFont;
-      const preW = measureTrackedWidth(ctx, prefix, 2.8 * scale);
+      const preW = measureTrackedWidth(ctx, prefix, 3.0 * scale);
       ctx.font = numFont;
       const numW = ctx.measureText(refStr).width;
-      const gap = Math.round(8 * scale);
+      const gap = Math.round(10 * scale);
       const totalW = preW + gap + numW;
 
       let startX = x - totalW / 2;
@@ -575,37 +575,37 @@
       else if (align === 'right') startX = x - totalW;
 
       ctx.font = labelFont;
-      ctx.fillStyle = p.muted;
-      drawTrackedTextAligned(ctx, prefix, startX, curY - 1, 2.8 * scale, 'left');
+      ctx.fillStyle = p.kicker;
+      drawTrackedTextAligned(ctx, prefix, startX, curY - 2, 3.0 * scale, 'left');
       drawStrikethroughText(ctx, refStr, startX + preW + gap, curY, 'left', p.strike, p.strike, numFont);
       ctx.restore();
 
-      curY += Math.round(46 * scale);
+      curY += Math.round(66 * scale);
     }
 
     // 2) Hero Sculpted Price (when a price is present)
     if (hasCurrent) {
       const priceText = formatCLP(heroPrice);
-      let priceFontSize = Math.round(58 * scale);
+      let priceFontSize = Math.round(80 * scale);
       let priceFont = `${typo.priceWeight} ${priceFontSize}px ${typo.display}`;
-      let tracking = 1.5 * scale;
+      let tracking = 1.8 * scale;
 
       if (priceStyle === 'haute') {
-        priceFontSize = Math.round(50 * scale);
+        priceFontSize = Math.round(70 * scale);
         priceFont = `${typo.priceWeight} ${priceFontSize}px ${typo.display}`;
-        tracking = 2 * scale;
+        tracking = 2.2 * scale;
       } else if (priceStyle === 'minimal') {
-        priceFontSize = Math.round(44 * scale);
-        priceFont = `500 ${priceFontSize}px ${typo.sans}`;
+        priceFontSize = Math.round(62 * scale);
+        priceFont = `600 ${priceFontSize}px ${typo.sans}`;
         tracking = 3.2 * scale;
       }
 
       ctx.save();
       ctx.font = priceFont;
-      while (priceFontSize > 28 && measureTrackedWidth(ctx, priceText, tracking) > maxWidth) {
+      while (priceFontSize > 34 && measureTrackedWidth(ctx, priceText, tracking) > maxWidth) {
         priceFontSize -= 3;
         priceFont = priceStyle === 'minimal'
-          ? `500 ${priceFontSize}px ${typo.sans}`
+          ? `600 ${priceFontSize}px ${typo.sans}`
           : `${typo.priceWeight} ${priceFontSize}px ${typo.display}`;
         ctx.font = priceFont;
       }
@@ -614,10 +614,10 @@
 
       if (priceStyle === 'haute' && align === 'center') {
         const ruleY = curY - Math.round(priceFontSize * 0.30);
-        const gap = Math.round(16 * scale);
-        const len = Math.round(34 * scale);
+        const gap = Math.round(18 * scale);
+        const len = Math.round(42 * scale);
         ctx.strokeStyle = p.accentRule;
-        ctx.lineWidth = 1;
+        ctx.lineWidth = 1.2;
         ctx.beginPath();
         ctx.moveTo(x - drawnW / 2 - gap - len, ruleY);
         ctx.lineTo(x - drawnW / 2 - gap, ruleY);
@@ -627,23 +627,23 @@
       }
       ctx.restore();
 
-      curY += Math.round(24 * scale);
+      curY += Math.round(34 * scale);
 
-      // Savings micro-line (pure editorial typography, zero cheap neon badges)
+      // Savings micro-line (crisp, high-legibility editorial typography)
       if (totalSavings > 0) {
         const saveLabel = `AHORRAS ${formatCLP(totalSavings)}  ·  -${totalPct}%`;
         ctx.save();
-        ctx.font = `500 ${Math.round(11.5 * scale)}px ${typo.sans}`;
-        ctx.fillStyle = p.kicker;
-        drawTrackedTextAligned(ctx, saveLabel, x, curY + Math.round(2 * scale), 3.2 * scale, align);
+        ctx.font = `600 ${Math.round(17 * scale)}px ${typo.sans}`;
+        ctx.fillStyle = p.subtitle;
+        drawTrackedTextAligned(ctx, saveLabel, x, curY + Math.round(4 * scale), 3.4 * scale, align);
         ctx.restore();
-        curY += Math.round(26 * scale);
+        curY += Math.round(36 * scale);
       }
     }
 
     // 3) Architectural Coupon Signature Bar (whenever a coupon is selected)
     if (hasCoupon) {
-      const boxH = Math.round((hasCurrent ? 44 : 68) * scale);
+      const boxH = Math.round((hasCurrent ? 58 : 88) * scale);
       const codeStr = String(coupon.codigo || '').toUpperCase();
       const benefitStr = couponCalc.label;
       const lineText = hasCurrent
@@ -651,30 +651,30 @@
         : `CÓDIGO   ${codeStr}   ·   ${benefitStr}`;
 
       ctx.save();
-      let cFontSize = Math.round((hasCurrent ? 12.5 : 15) * scale);
-      let track = (hasCurrent ? 3.2 : 4.0) * scale;
-      const padX = Math.round(24 * scale);
+      let cFontSize = Math.round((hasCurrent ? 17.5 : 21) * scale);
+      let track = (hasCurrent ? 3.4 : 4.2) * scale;
+      const padX = Math.round(28 * scale);
       ctx.font = `600 ${cFontSize}px ${typo.sans}`;
       let textW = measureTrackedWidth(ctx, lineText, track);
-      while ((textW + padX * 2) > maxWidth && cFontSize > 9) {
+      while ((textW + padX * 2) > maxWidth && cFontSize > 11) {
         cFontSize -= 0.8;
-        track = Math.max(1.0, track * 0.85);
+        track = Math.max(1.2, track * 0.86);
         ctx.font = `600 ${cFontSize}px ${typo.sans}`;
         textW = measureTrackedWidth(ctx, lineText, track);
       }
-      const boxW = Math.min(maxWidth, Math.max(Math.round(260 * scale), textW + padX * 2));
+      const boxW = Math.min(maxWidth, Math.max(Math.round(310 * scale), textW + padX * 2));
 
       let boxX = x - boxW / 2;
       if (align === 'left') boxX = x;
       else if (align === 'right') boxX = x - boxW;
-      const boxY = curY + Math.round(4 * scale);
+      const boxY = curY + Math.round(6 * scale);
 
       ctx.fillStyle = p.couponBg;
       ctx.fillRect(boxX, boxY, boxW, boxH);
 
       // Architectural top & bottom hairlines (Haute Parfumerie aesthetic — no rounded pill stickers)
       ctx.strokeStyle = p.couponBorder;
-      ctx.lineWidth = 1;
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.moveTo(boxX, boxY + 0.5);
       ctx.lineTo(boxX + boxW, boxY + 0.5);
@@ -683,7 +683,7 @@
       ctx.stroke();
 
       // Subtle side corner ticks
-      const tick = Math.round(7 * scale);
+      const tick = Math.round(9 * scale);
       ctx.strokeStyle = p.accentRule;
       ctx.beginPath();
       ctx.moveTo(boxX + 0.5, boxY); ctx.lineTo(boxX + 0.5, boxY + tick);
@@ -695,21 +695,21 @@
       const textAnchorX = boxX + boxW / 2;
       ctx.fillStyle = p.accent;
       const textY = hasCurrent
-        ? (boxY + boxH / 2 + Math.round(4.5 * scale))
-        : (boxY + Math.round(boxH * 0.45));
+        ? (boxY + boxH / 2 + Math.round(6 * scale))
+        : (boxY + Math.round(boxH * 0.44));
       drawTrackedTextAligned(ctx, lineText, textAnchorX, textY, track, 'center');
 
       if (!hasCurrent) {
         const subInfo = couponCalc.minCompra > 0
           ? `VÁLIDO EN COMPRAS SOBRE ${formatCLP(couponCalc.minCompra)} · SIYASH.CL`
           : 'APLICABLE EN EL CARRITO · SIYASH.CL';
-        ctx.font = `400 ${Math.round(10.5 * scale)}px ${typo.sans}`;
-        ctx.fillStyle = p.muted;
+        ctx.font = `500 ${Math.round(13.5 * scale)}px ${typo.sans}`;
+        ctx.fillStyle = p.kicker;
         drawTrackedTextAligned(ctx, subInfo, textAnchorX, boxY + Math.round(boxH * 0.78), 2.5 * scale, 'center');
       }
 
       ctx.restore();
-      curY = boxY + boxH + Math.round(12 * scale);
+      curY = boxY + boxH + Math.round(16 * scale);
     }
 
     return curY - y;

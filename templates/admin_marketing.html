@@ -818,53 +818,49 @@ function renderStudio() {
   // LAYOUT 2: VOGUE SPLIT (Editorial Asimétrico)
   // --------------------------------------------------------------------------
   if (layout === 'vogue_split') {
-    const pad = isPost ? 42 : 56;
     if (isPost) {
-      // Left 46% contrasting studio panel + Right 54% editorial typography
+      // Left 45% contrasting studio panel + Right 55% bold editorial typography
+      const splitX = Math.round(width * 0.45);
       ctx.fillStyle = p.isLight ? p.splitAltBg : '#FFFFFF';
-      ctx.fillRect(0, 0, Math.round(width * 0.46), height);
+      ctx.fillRect(0, 0, splitX, height);
 
-      // Architectural split divider
       ctx.strokeStyle = p.hairline;
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(Math.round(width * 0.46) + 0.5, 0);
-      ctx.lineTo(Math.round(width * 0.46) + 0.5, height);
+      ctx.moveTo(splitX + 0.5, 0);
+      ctx.lineTo(splitX + 0.5, height);
       ctx.stroke();
 
-      // Bottle on left showcase panel (clean studio light background)
       const leftPanelPalette = SE.getPalette('ivory');
-      drawBottleInBox(ctx, 48, 120, Math.round(width * 0.46) - 96, height - 240, leftPanelPalette, 'seamless', false);
+      drawBottleInBox(ctx, 36, 95, splitX - 72, height - 200, leftPanelPalette, 'seamless', false);
 
-      // Left corner subtle vertical caption
       ctx.save();
-      ctx.font = `500 10px ${typo.sans}`;
-      ctx.fillStyle = 'rgba(10,10,11,0.45)';
-      SE.drawTrackedTextAligned(ctx, `${formato} · ${conc}`, Math.round(width * 0.23), height - 52, 3, 'center');
+      ctx.font = `500 13px ${typo.sans}`;
+      ctx.fillStyle = 'rgba(10,10,11,0.58)';
+      SE.drawTrackedTextAligned(ctx, `${formato} · ${conc}`, Math.round(splitX / 2), height - 54, 3.2, 'center');
       ctx.restore();
 
-      // Right Editorial Column (left-aligned luxury typography)
-      const colX = Math.round(width * 0.46) + 54;
-      const colW = width - colX - 54;
+      const colX = splitX + 48;
+      const colW = width - colX - 46;
 
-      drawLogoMark(ctx, colX, 118, 44, p, typo, 'left');
-      ctx.font = `400 10.5px ${typo.sans}`;
-      ctx.fillStyle = p.muted;
-      SE.drawTrackedTextAligned(ctx, 'HAUTE PARFUMERIE · SANTIAGO', colX, 166, 3.8, 'left');
+      drawLogoMark(ctx, colX, 110, 56, p, typo, 'left');
+      ctx.font = `500 13px ${typo.sans}`;
+      ctx.fillStyle = p.kicker;
+      SE.drawTrackedTextAligned(ctx, 'HAUTE PARFUMERIE · SANTIAGO', colX, 166, 4.0, 'left');
 
       ctx.strokeStyle = p.accentRule;
-      ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(colX, 198); ctx.lineTo(colX + 46, 198); ctx.stroke();
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(colX, 198); ctx.lineTo(colX + 56, 198); ctx.stroke();
 
-      ctx.font = `600 13px ${typo.sans}`;
+      ctx.font = `600 18px ${typo.sans}`;
       ctx.fillStyle = p.kicker;
-      SE.drawTrackedTextAligned(ctx, marca, colX, 276, 5.5, 'left');
+      SE.drawTrackedTextAligned(ctx, marca, colX, 266, 6.2, 'left');
 
-      // Title
-      let tSize = 52;
+      // Monumental Title
+      let tSize = 66;
       ctx.font = `${typo.displayWeight} ${tSize}px ${typo.display}`;
       let tLines = SE.truncateLines(SE.wrapParagraphs(ctx, cleanedTitle, colW), 3);
-      while (tLines.length > 2 && tSize > 36) {
+      while (tLines.length > 2 && tSize > 44) {
         tSize -= 4;
         ctx.font = `${typo.displayWeight} ${tSize}px ${typo.display}`;
         tLines = SE.truncateLines(SE.wrapParagraphs(ctx, cleanedTitle, colW), 3);
@@ -874,16 +870,14 @@ function renderStudio() {
       let ty = 342;
       for (const line of tLines) {
         ctx.fillText(line, colX, ty);
-        ty += Math.round(tSize * 1.12);
+        ty += Math.round(tSize * 1.08);
       }
 
-      // Olfactory family subtitle
-      ctx.font = `italic 400 20px ${typo.display}`;
+      ctx.font = `italic 400 26px ${typo.display}`;
       ctx.fillStyle = p.subtitle;
-      ctx.fillText(family.charAt(0) + family.slice(1).toLowerCase(), colX, ty + 10);
+      ctx.fillText(family.charAt(0) + family.slice(1).toLowerCase(), colX, ty + 14);
 
-      // Commercial Price + Coupon Block
-      const priceStartY = Math.max(ty + 96, hasBothPromo ? 560 : 600);
+      const priceStartY = Math.max(ty + 94, hasBothPromo ? 550 : 590);
       SE.drawCommercialBlock(ctx, {
         x: colX,
         y: priceStartY,
@@ -891,7 +885,7 @@ function renderStudio() {
         align: 'left',
         palette: p,
         typo,
-        scale: 0.92,
+        scale: hasBothPromo ? 0.86 : 0.96,
         currentPrice: pricing.currentPrice,
         compareActive: pricing.compareActive,
         oldPrice: pricing.oldPrice,
@@ -899,59 +893,63 @@ function renderStudio() {
         priceStyle: priceStyle === 'haute' ? 'sculpted' : priceStyle
       });
 
-      // Bottom Signature Footer
       ctx.strokeStyle = p.hairline;
-      ctx.beginPath(); ctx.moveTo(colX, height - 108); ctx.lineTo(width - 54, height - 108); ctx.stroke();
-      ctx.font = `500 11px ${typo.sans}`;
-      ctx.fillStyle = p.kicker;
-      SE.drawTrackedTextAligned(ctx, `@${handle} · SIYASH.CL`, colX, height - 74, 3.2, 'left');
-      ctx.font = `400 10px ${typo.sans}`;
+      ctx.beginPath(); ctx.moveTo(colX, height - 118); ctx.lineTo(width - 46, height - 118); ctx.stroke();
+      ctx.font = `600 14.5px ${typo.sans}`;
+      ctx.fillStyle = p.subtitle;
+      SE.drawTrackedTextAligned(ctx, `@${handle} · SIYASH.CL`, colX, height - 78, 3.6, 'left');
+      ctx.font = `400 12.5px ${typo.sans}`;
       ctx.fillStyle = p.muted;
-      SE.drawTrackedTextAligned(ctx, '100% ORIGINAL SELLADO · ENVÍOS A TODO CHILE', colX, height - 50, 2.2, 'left');
+      SE.drawTrackedTextAligned(ctx, '100% ORIGINAL SELLADO · ENVÍOS A TODO CHILE', colX, height - 48, 2.4, 'left');
       return;
     } else {
-      // Story 9:16 Split: Top 52% bright gallery stage + Bottom 48% dark/tinted editorial block
-      const splitY = Math.round(height * 0.52);
+      // Story 9:16 Split: Top 50% gallery stage + Bottom 50% bold editorial block
+      const splitY = Math.round(height * 0.50);
       ctx.fillStyle = p.isLight ? p.splitAltBg : '#FFFFFF';
       ctx.fillRect(0, 0, width, splitY);
 
       const topPalette = SE.getPalette('ivory');
-      drawLogoMark(ctx, width / 2, 118, 52, topPalette, typo, 'center');
-      drawBottleInBox(ctx, 160, 195, width - 320, splitY - 245, topPalette, 'seamless', false);
+      drawLogoMark(ctx, width / 2, 118, 70, topPalette, typo, 'center');
+      drawBottleInBox(ctx, 130, 195, width - 260, splitY - 235, topPalette, 'seamless', false);
 
       ctx.strokeStyle = p.accentRule;
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.moveTo(0, splitY + 0.5); ctx.lineTo(width, splitY + 0.5); ctx.stroke();
 
-      let cy = splitY + 95;
-      ctx.font = `600 16px ${typo.sans}`;
+      let cy = splitY + 96;
+      ctx.font = `600 24px ${typo.sans}`;
       ctx.fillStyle = p.kicker;
-      SE.drawTrackedText(ctx, marca, width / 2, cy, 7);
+      SE.drawTrackedText(ctx, marca, width / 2, cy, 8);
 
-      let tSize = 58;
+      let tSize = 78;
       ctx.font = `${typo.displayWeight} ${tSize}px ${typo.display}`;
-      const tLines = SE.truncateLines(SE.wrapParagraphs(ctx, cleanedTitle, 840), 2);
+      let tLines = SE.truncateLines(SE.wrapParagraphs(ctx, cleanedTitle, 880), 2);
+      while (tLines.length > 1 && tSize > 62) {
+        tSize -= 4;
+        ctx.font = `${typo.displayWeight} ${tSize}px ${typo.display}`;
+        tLines = SE.truncateLines(SE.wrapParagraphs(ctx, cleanedTitle, 880), 2);
+      }
       ctx.fillStyle = p.title;
       ctx.textAlign = 'center';
-      cy += 76;
+      cy += 92;
       for (const l of tLines) {
         ctx.fillText(l, width / 2, cy);
-        cy += Math.round(tSize * 1.14);
+        cy += Math.round(tSize * 1.12);
       }
 
-      ctx.font = `500 13px ${typo.sans}`;
-      ctx.fillStyle = p.muted;
-      SE.drawTrackedText(ctx, `${formato} · ${conc} · ${family}`, width / 2, cy + 8, 4.2);
+      ctx.font = `500 18px ${typo.sans}`;
+      ctx.fillStyle = p.kicker;
+      SE.drawTrackedText(ctx, `${formato} · ${conc} · ${family}`, width / 2, cy + 12, 4.4);
 
-      const pStart = cy + (hasBothPromo ? 88 : 110);
+      const pStart = cy + (hasBothPromo ? 92 : 114);
       SE.drawCommercialBlock(ctx, {
         x: width / 2,
         y: pStart,
-        maxWidth: 820,
+        maxWidth: 880,
         align: 'center',
         palette: p,
         typo,
-        scale: 1.15,
+        scale: hasBothPromo ? 1.15 : 1.26,
         currentPrice: pricing.currentPrice,
         compareActive: pricing.compareActive,
         oldPrice: pricing.oldPrice,
@@ -960,10 +958,10 @@ function renderStudio() {
       });
 
       ctx.strokeStyle = p.hairline;
-      ctx.beginPath(); ctx.moveTo(140, height - 150); ctx.lineTo(width - 140, height - 150); ctx.stroke();
-      ctx.font = `500 13.5px ${typo.sans}`;
-      ctx.fillStyle = p.kicker;
-      SE.drawTrackedText(ctx, `SIYASH.CL   ·   @${handle}   ·   ENVÍOS A TODO CHILE`, width / 2, height - 102, 3.8);
+      ctx.beginPath(); ctx.moveTo(120, height - 146); ctx.lineTo(width - 120, height - 146); ctx.stroke();
+      ctx.font = `500 17px ${typo.sans}`;
+      ctx.fillStyle = p.subtitle;
+      SE.drawTrackedText(ctx, `SIYASH.CL   ·   @${handle}   ·   ENVÍOS A TODO CHILE`, width / 2, height - 92, 4.0);
       return;
     }
   }
@@ -972,62 +970,67 @@ function renderStudio() {
   // LAYOUT 5: APOTHECARY / FICHA DE COLECCIÓN (Swiss/French Luxury Spec Grid)
   // --------------------------------------------------------------------------
   if (layout === 'apothecary') {
-    const pad = isPost ? 48 : 64;
+    const pad = isPost ? 38 : 54;
     SE.drawEditorialFrame(ctx, width, height, p, frameStyle === 'none' ? 'hairline' : frameStyle, pad);
 
-    const innerLeft = pad + (isPost ? 42 : 52);
+    const innerLeft = pad + (isPost ? 38 : 48);
     const innerW = width - innerLeft * 2;
 
-    // Top bar: Logo left + Catalog code right
-    drawLogoMark(ctx, innerLeft, isPost ? 104 : 148, isPost ? 38 : 50, p, typo, 'left');
-    ctx.font = `500 ${isPost ? 11 : 13}px ${typo.sans}`;
-    ctx.fillStyle = p.muted;
-    SE.drawTrackedTextAligned(ctx, `N° ${(currentProduct && currentProduct.sku ? currentProduct.sku : '001').toUpperCase()}`, innerLeft + innerW, isPost ? 108 : 154, 3.5, 'right');
+    // Top bar: Larger Logo left + Catalog code right
+    drawLogoMark(ctx, innerLeft, isPost ? 96 : 142, isPost ? 50 : 66, p, typo, 'left');
+    ctx.font = `500 ${isPost ? 14 : 17}px ${typo.sans}`;
+    ctx.fillStyle = p.kicker;
+    SE.drawTrackedTextAligned(ctx, `N° ${(currentProduct && currentProduct.sku ? currentProduct.sku : '001').toUpperCase()}`, innerLeft + innerW, isPost ? 102 : 150, 3.8, 'right');
 
-    const topRuleY = isPost ? 142 : 204;
+    const topRuleY = isPost ? 140 : 200;
     ctx.strokeStyle = p.hairline;
     ctx.beginPath(); ctx.moveTo(innerLeft, topRuleY); ctx.lineTo(innerLeft + innerW, topRuleY); ctx.stroke();
 
-    // Bottle showcase
-    const boxH = isPost ? (hasBothPromo ? 355 : hasExtraPromo ? 385 : 420) : 720;
-    const boxW = isPost ? Math.min(460, innerW) : Math.min(640, innerW);
-    drawBottleInBox(ctx, (width - boxW) / 2, topRuleY + (isPost ? 24 : 46), boxW, boxH, p, displayStyle, false);
+    // Generous Bottle Showcase
+    const boxH = isPost ? (hasBothPromo ? 355 : hasExtraPromo ? 395 : 445) : 760;
+    const boxW = isPost ? Math.min(500, innerW) : Math.min(680, innerW);
+    drawBottleInBox(ctx, (width - boxW) / 2, topRuleY + (isPost ? 20 : 42), boxW, boxH, p, displayStyle, false);
 
     // Architectural Spec Table below bottle
-    let rowY = topRuleY + (isPost ? 24 : 46) + boxH + (isPost ? 28 : 54);
+    let rowY = topRuleY + (isPost ? 20 : 42) + boxH + (isPost ? 24 : 46);
     ctx.strokeStyle = p.hairline;
     ctx.beginPath(); ctx.moveTo(innerLeft, rowY); ctx.lineTo(innerLeft + innerW, rowY); ctx.stroke();
 
     // Row 1: Maison & Family
-    const r1Y = rowY + (isPost ? 32 : 44);
-    ctx.font = `600 ${isPost ? 12 : 15}px ${typo.sans}`;
+    const r1Y = rowY + (isPost ? 34 : 48);
+    ctx.font = `600 ${isPost ? 16 : 20}px ${typo.sans}`;
     ctx.fillStyle = p.kicker;
-    SE.drawTrackedTextAligned(ctx, `MAISON · ${marca}`, innerLeft, r1Y, 3.5, 'left');
-    ctx.font = `400 ${isPost ? 11 : 14}px ${typo.sans}`;
+    SE.drawTrackedTextAligned(ctx, `MAISON · ${marca}`, innerLeft, r1Y, 4.0, 'left');
+    ctx.font = `500 ${isPost ? 14 : 17}px ${typo.sans}`;
     ctx.fillStyle = p.muted;
-    SE.drawTrackedTextAligned(ctx, `${formato} · ${family}`, innerLeft + innerW, r1Y, 2.5, 'right');
+    SE.drawTrackedTextAligned(ctx, `${formato} · ${family}`, innerLeft + innerW, r1Y, 2.8, 'right');
 
-    // Row 2: Fragrance Display Name
-    const r2Y = r1Y + (isPost ? 52 : 76);
-    ctx.font = `${typo.displayWeight} ${isPost ? 40 : 56}px ${typo.display}`;
+    // Row 2: Monumental Fragrance Display Name
+    let specTitleSize = isPost ? 54 : 72;
+    ctx.font = `${typo.displayWeight} ${specTitleSize}px ${typo.display}`;
+    while (specTitleSize > 34 && ctx.measureText(cleanedTitle).width > innerW) {
+      specTitleSize -= 3;
+      ctx.font = `${typo.displayWeight} ${specTitleSize}px ${typo.display}`;
+    }
+    const r2Y = r1Y + (isPost ? 62 : 88);
     ctx.fillStyle = p.title;
     ctx.textAlign = 'left';
     const singleTitle = SE.truncateLines(SE.wrapParagraphs(ctx, cleanedTitle, innerW), 1)[0] || cleanedTitle;
     ctx.fillText(singleTitle, innerLeft, r2Y);
 
-    const midRuleY = r2Y + (isPost ? 24 : 36);
+    const midRuleY = r2Y + (isPost ? 22 : 34);
     ctx.strokeStyle = p.hairline;
     ctx.beginPath(); ctx.moveTo(innerLeft, midRuleY); ctx.lineTo(innerLeft + innerW, midRuleY); ctx.stroke();
 
     // Row 3: Commercial Block (Price Comparison + Coupon)
     SE.drawCommercialBlock(ctx, {
       x: width / 2,
-      y: midRuleY + (isPost ? (hasBothPromo ? 46 : 62) : 92),
+      y: midRuleY + (isPost ? (hasBothPromo ? 52 : hasExtraPromo ? 64 : 84) : 104),
       maxWidth: innerW,
       align: 'center',
       palette: p,
       typo,
-      scale: isPost ? (hasBothPromo ? 0.86 : 0.96) : 1.15,
+      scale: isPost ? (hasBothPromo ? 0.84 : 0.96) : 1.20,
       currentPrice: pricing.currentPrice,
       compareActive: pricing.compareActive,
       oldPrice: pricing.oldPrice,
@@ -1036,78 +1039,90 @@ function renderStudio() {
     });
 
     // Bottom footer
-    const fY = height - pad - (isPost ? 28 : 42);
-    ctx.font = `400 ${isPost ? 10.5 : 13}px ${typo.sans}`;
-    ctx.fillStyle = p.muted;
-    SE.drawTrackedText(ctx, `SIYASH.CL   ·   @${handle}   ·   100% ORIGINAL   ·   ENVÍOS A TODO CHILE`, width / 2, fY, 3);
+    const fY = height - pad - (isPost ? 24 : 40);
+    ctx.font = `500 ${isPost ? 13.5 : 16}px ${typo.sans}`;
+    ctx.fillStyle = p.kicker;
+    SE.drawTrackedText(ctx, `SIYASH.CL   ·   @${handle}   ·   100% ORIGINAL   ·   ENVÍOS A TODO CHILE`, width / 2, fY, 3.2);
     return;
   }
 
   // --------------------------------------------------------------------------
   // LAYOUTS 1, 3, 4: ATELIER CLÁSICO · GALERÍA PARISINA (ARCH) · PORTADA MAISON (POSTER)
   // --------------------------------------------------------------------------
-  const pad = isPost ? 48 : 64;
+  const pad = isPost ? 38 : 54;
   SE.drawEditorialFrame(ctx, width, height, p, frameStyle, pad);
 
-  // Subtle Monumental Watermark for Arch & Poster
   if (layout === 'poster') {
-    SE.drawWatermarkMonogram(ctx, width, height, p, typo, marca, isPost ? 410 : 660);
+    SE.drawWatermarkMonogram(ctx, width, height, p, typo, marca, isPost ? 390 : 660);
   } else if (layout === 'arch') {
-    SE.drawWatermarkMonogram(ctx, width, height, p, typo, 'S', isPost ? 430 : 690);
+    SE.drawWatermarkMonogram(ctx, width, height, p, typo, 'S', isPost ? 410 : 690);
   }
 
-  // Masthead Logo + Subtitle
+  // Bold Masthead Logo + Subtitle
   const headerY = isPost ? 96 : 148;
-  const logoH = isPost ? 46 : 66;
+  const logoH = isPost ? 62 : 86;
   drawLogoMark(ctx, width / 2, headerY, logoH, p, typo, 'center');
 
-  const subHeaderY = headerY + logoH / 2 + (isPost ? 20 : 26);
-  ctx.font = `400 ${isPost ? 11 : 13}px ${typo.sans}`;
-  ctx.fillStyle = p.muted;
-  SE.drawTrackedText(ctx, 'HAUTE PARFUMERIE · SANTIAGO', width / 2, subHeaderY, isPost ? 5.2 : 6.2);
+  const subHeaderY = headerY + logoH / 2 + (isPost ? 24 : 32);
+  ctx.font = `500 ${isPost ? 14 : 17.5}px ${typo.sans}`;
+  ctx.fillStyle = p.kicker;
+  SE.drawTrackedText(ctx, 'HAUTE PARFUMERIE · SANTIAGO', width / 2, subHeaderY, isPost ? 5.6 : 6.8);
 
-  // Bottle showcase (dynamically sized to guarantee zero overlap when both compare + coupon are active!)
+  // Larger Bottle Showcase filling the canvas purposefully
   const isArch = (layout === 'arch');
   const bottleMode = (layout === 'poster') ? 'seamless' : displayStyle;
   let cardW, cardH, cardY;
   if (isPost) {
-    cardH = hasBothPromo ? 320 : (hasExtraPromo ? 355 : 415);
-    cardW = isArch ? Math.round(cardH * 0.88) : Math.round(cardH * 1.02);
-    cardY = subHeaderY + 26;
+    cardH = hasBothPromo ? 350 : (hasExtraPromo ? 405 : 460);
+    cardW = isArch ? Math.round(cardH * 0.90) : Math.round(cardH * 1.12);
+    cardY = subHeaderY + 24;
   } else {
-    cardH = hasBothPromo ? 640 : (hasExtraPromo ? 690 : 750);
-    cardW = isArch ? Math.round(cardH * 0.82) : 640;
-    cardY = subHeaderY + 54;
+    cardH = hasBothPromo ? 700 : (hasExtraPromo ? 770 : 840);
+    cardW = isArch ? Math.round(cardH * 0.84) : 710;
+    cardY = subHeaderY + 52;
   }
   drawBottleInBox(ctx, (width - cardW) / 2, cardY, cardW, cardH, p, bottleMode, isArch);
 
-  // Editorial Typography Stack below bottle
-  let curY = cardY + cardH + (isPost ? 38 : 66);
+  // Bold Editorial Typography Stack below bottle — fills remaining vertical canvas harmoniously
+  const footerY = height - pad - (isPost ? 28 : 48);
+  const sepY = footerY - (isPost ? 38 : 56);
+  const availTop = cardY + cardH + (isPost ? 42 : 76);
 
   // Brand / Maison
-  ctx.font = `600 ${isPost ? 13.5 : 17}px ${typo.sans}`;
+  let curY = availTop;
+  ctx.font = `600 ${isPost ? 20 : 26}px ${typo.sans}`;
   ctx.fillStyle = p.kicker;
-  SE.drawTrackedText(ctx, marca, width / 2, curY, isPost ? 6.5 : 8);
+  SE.drawTrackedText(ctx, marca, width / 2, curY, isPost ? 7.5 : 9.5);
 
-  // Fragrance Title
-  let titleSize = isPost ? (hasBothPromo ? 36 : 42) : 56;
+  // Fragrance Title (monumental & crisp!)
+  let titleSize = isPost ? (hasBothPromo ? 52 : 62) : (hasBothPromo ? 70 : 82);
   ctx.font = `${typo.displayWeight} ${titleSize}px ${typo.display}`;
-  let titleLines = SE.truncateLines(SE.wrapParagraphs(ctx, cleanedTitle, isPost ? 780 : 840), 2);
+  let titleLines = SE.truncateLines(SE.wrapParagraphs(ctx, cleanedTitle, isPost ? 860 : 900), 2);
+  while (titleLines.length > 1 && titleSize > (isPost ? 44 : 62)) {
+    titleSize -= 4;
+    ctx.font = `${typo.displayWeight} ${titleSize}px ${typo.display}`;
+    titleLines = SE.truncateLines(SE.wrapParagraphs(ctx, cleanedTitle, isPost ? 860 : 900), 2);
+  }
   ctx.fillStyle = p.title;
   ctx.textAlign = 'center';
-  curY += isPost ? 44 : 66;
+  curY += isPost ? Math.round(titleSize * 1.06) : Math.round(titleSize * 1.10);
   for (const l of titleLines) {
     ctx.fillText(l, width / 2, curY);
-    curY += Math.round(titleSize * 1.08);
+    curY += Math.round(titleSize * 1.06);
   }
 
-  // Commercial Price Comparison + Coupon Block
-  const priceTopGap = isPost ? (hasBothPromo ? 26 : 36) : 56;
-  const blockScale = isPost ? (hasBothPromo ? 0.84 : (hasExtraPromo ? 0.92 : 1.0)) : 1.18;
+  // Commercial Price Comparison + Coupon Block (centered cleanly between title and format line)
+  const priceTopGap = isPost
+    ? (hasBothPromo ? 26 : (hasExtraPromo ? 36 : 56))
+    : (hasBothPromo ? 54 : (hasExtraPromo ? 72 : 96));
+  const blockScale = isPost
+    ? (hasBothPromo ? 0.85 : (hasExtraPromo ? 0.98 : 1.08))
+    : (hasBothPromo ? 1.15 : 1.28);
+
   const consumedH = SE.drawCommercialBlock(ctx, {
     x: width / 2,
     y: curY + priceTopGap,
-    maxWidth: isPost ? 800 : 860,
+    maxWidth: isPost ? 860 : 900,
     align: 'center',
     palette: p,
     typo,
@@ -1119,27 +1134,24 @@ function renderStudio() {
     priceStyle
   });
 
-  // Format & Footer (guaranteed safe spacing)
-  const footerY = height - pad - (isPost ? 30 : 48);
-  const sepY = footerY - (isPost ? 34 : 52);
-  const metaY = Math.min(sepY - (isPost ? 18 : 30), curY + priceTopGap + consumedH + (isPost ? 16 : 30));
-
-  if (metaY < sepY - 8) {
-    ctx.font = `500 ${isPost ? 11 : 14}px ${typo.sans}`;
-    ctx.fillStyle = p.muted;
-    SE.drawTrackedText(ctx, `${formato} · ${conc} · 100% ORIGINAL`, width / 2, metaY, isPost ? 4.2 : 5);
+  // Format line placed cleanly above footer divider
+  const metaTargetY = Math.min(sepY - (isPost ? 22 : 34), Math.max(curY + priceTopGap + consumedH + (isPost ? 18 : 34), sepY - (isPost ? 34 : 52)));
+  if (metaTargetY < sepY - 10) {
+    ctx.font = `500 ${isPost ? 15 : 19}px ${typo.sans}`;
+    ctx.fillStyle = p.kicker;
+    SE.drawTrackedText(ctx, `${formato} · ${conc} · 100% ORIGINAL`, width / 2, metaTargetY, isPost ? 4.4 : 5.4);
   }
 
   ctx.strokeStyle = p.hairline;
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(width / 2 - (isPost ? 34 : 46), sepY);
-  ctx.lineTo(width / 2 + (isPost ? 34 : 46), sepY);
+  ctx.moveTo(width / 2 - (isPost ? 44 : 58), sepY);
+  ctx.lineTo(width / 2 + (isPost ? 44 : 58), sepY);
   ctx.stroke();
 
-  ctx.font = `400 ${isPost ? 11.5 : 14}px ${typo.sans}`;
-  ctx.fillStyle = p.kicker;
-  SE.drawTrackedText(ctx, `SIYASH.CL   ·   @${handle}   ·   DESPACHO A TODO CHILE`, width / 2, footerY, isPost ? 3.5 : 4.5);
+  ctx.font = `500 ${isPost ? 15 : 18}px ${typo.sans}`;
+  ctx.fillStyle = p.subtitle;
+  SE.drawTrackedText(ctx, `SIYASH.CL   ·   @${handle}   ·   DESPACHO A TODO CHILE`, width / 2, footerY, isPost ? 3.8 : 4.8);
 }
 
 // Iniciar al cargar fuentes y DOM
