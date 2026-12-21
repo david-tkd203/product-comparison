@@ -137,7 +137,7 @@ def clear_settings_cache():
     _SETTINGS_CACHE = None
     _SETTINGS_CACHE_TIME = 0
 
-_SENSITIVE_SETTINGS_KEYS = {'smtp_password', 'shopify_access_token', 'shopify_client_secret'}
+_SENSITIVE_SETTINGS_KEYS = {'smtp_password', 'shopify_access_token', 'shopify_client_secret', 'ig_access_token'}
 
 def inject_settings_data():
     global _SETTINGS_CACHE, _SETTINGS_CACHE_TIME
@@ -158,6 +158,16 @@ def inject_settings_data():
         return dict(settings=_SETTINGS_CACHE)
     except Exception:
         return dict(settings=_SETTINGS_CACHE or {})
+
+@store_bp.route('/media/ig-publish/<filename>')
+def serve_ig_publish_image(filename):
+    """Serve temporary 1080p JPEGs over public HTTPS so Meta's Instagram API can fetch them."""
+    from flask import send_from_directory, abort
+    from ..instagram_api import IG_PUBLISH_DIR, IG_FILENAME_RE
+    if not IG_FILENAME_RE.match(filename or ''):
+        abort(404)
+    return send_from_directory(IG_PUBLISH_DIR, filename, mimetype='image/jpeg', max_age=300)
+
 
 @store_bp.route('/')
 def tienda_home():

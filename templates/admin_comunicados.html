@@ -326,14 +326,22 @@
           </div>
         </div>
 
-        <!-- Fila 3: Resolución y Descarga -->
-        <div class="pt-2 border-t border-slate-200/80 flex items-center justify-between gap-2">
+        <!-- Fila 3: Resolución, Publicar en Instagram Oficial y Descarga -->
+        {% set ig = ig_status if ig_status is defined else {'configured': false, 'username': 'siyash.cl'} %}
+        <div class="pt-2 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
           <span id="studio_res_badge" class="text-[10px] font-mono text-slate-500 bg-white px-2 py-1 rounded border border-slate-200">1080 × 1080</span>
-          <button type="button" onclick="downloadSocialImage()" class="px-3.5 py-1.5 bg-slate-900 hover:bg-black text-white text-xs font-semibold rounded-lg shadow-sm transition-colors flex items-center gap-1.5">
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-            <span>Descargar PNG 1080p</span>
-          </button>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="btn_com_publish_ig" onclick="publicarComunicadoEnInstagram()" class="px-3 py-1.5 bg-gradient-to-r from-slate-900 to-black hover:opacity-95 text-white text-xs font-semibold rounded-lg shadow-sm transition-all flex items-center gap-1.5">
+              <svg class="w-3.5 h-3.5 text-rose-400" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>
+              <span id="btn_com_publish_ig_label">{{ 'Publicar en @' ~ ig.username if ig.configured else 'Conectar IG (en Marketing)' }}</span>
+            </button>
+            <button type="button" onclick="downloadSocialImage()" class="px-3.5 py-1.5 bg-white hover:bg-slate-100 text-slate-900 border border-slate-300 text-xs font-semibold rounded-lg shadow-sm transition-colors flex items-center gap-1.5">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+              <span>Descargar PNG 1080p</span>
+            </button>
+          </div>
         </div>
+        <div id="com_ig_feedback" class="hidden rounded-lg border px-3 py-2 text-xs leading-relaxed"></div>
       </div>
 
       <!-- Canvas Preview Container (1:1 faithful responsive preview) -->
@@ -833,6 +841,76 @@ function copySocialCaption() {
       btn.innerHTML = '<span>Copiar al portapapeles</span>';
     }, 2500);
   });
+}
+
+const comIgStatus = {{ (ig_status if ig_status is defined else {'configured': false, 'username': 'siyash.cl'})|tojson }};
+
+async function publicarComunicadoEnInstagram() {
+  if (!comIgStatus || !comIgStatus.configured) {
+    window.location.href = '/admin/marketing';
+    return;
+  }
+  const kind = currentFormat === 'story' ? 'Story (9:16)' : 'Post (1:1)';
+  const user = comIgStatus.username || 'siyash.cl';
+  if (!confirm(`¿Publicar ahora este comunicado (${kind}) directamente en @${user}?`)) return;
+
+  const btn = document.getElementById('btn_com_publish_ig');
+  const lbl = document.getElementById('btn_com_publish_ig_label');
+  const fb = document.getElementById('com_ig_feedback');
+
+  let jpegDataUrl = '';
+  try {
+    jpegDataUrl = canvas.toDataURL('image/jpeg', 0.94);
+  } catch (err) {
+    fb.className = 'rounded-lg border px-3 py-2 text-xs leading-relaxed bg-rose-50 border-rose-200 text-rose-800';
+    fb.textContent = 'No se pudo exportar la imagen del lienzo.';
+    return;
+  }
+
+  btn.disabled = true;
+  lbl.textContent = `Publicando ${kind}...`;
+  fb.className = 'rounded-lg border px-3 py-2 text-xs leading-relaxed bg-slate-50 border-slate-200 text-slate-700';
+  fb.textContent = 'Subiendo imagen HD a Meta Graph API y confirmando publicación...';
+
+  try {
+    const res = await fetch('/api/marketing/publish-instagram', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': getCsrfToken()
+      },
+      body: JSON.stringify({
+        image_data: jpegDataUrl,
+        caption: document.getElementById('captionBox').value,
+        format: currentFormat,
+        sku: 'comunicado'
+      })
+    });
+    const ct = res.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) {
+      fb.className = 'rounded-lg border px-3 py-2 text-xs leading-relaxed bg-rose-50 border-rose-200 text-rose-800';
+      fb.textContent = 'Sesión expirada. Recarga la página e intenta nuevamente.';
+      return;
+    }
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      fb.className = 'rounded-lg border px-3 py-2 text-xs leading-relaxed bg-emerald-50 border-emerald-200 text-emerald-900';
+      const safeLink = (typeof data.permalink === 'string' && /^https:\/\//i.test(data.permalink)) ? data.permalink : '';
+      const linkHtml = safeLink
+        ? ` <a href="${escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer" class="underline font-bold">Ver en Instagram →</a>`
+        : '';
+      fb.innerHTML = `<strong>✓ ${escapeHtml(data.message)}</strong>${linkHtml}`;
+    } else {
+      fb.className = 'rounded-lg border px-3 py-2 text-xs leading-relaxed bg-rose-50 border-rose-200 text-rose-900';
+      fb.innerHTML = `<strong>✕ No se pudo publicar:</strong> ${escapeHtml(data.error || data.message || 'Error de Meta API')}`;
+    }
+  } catch (err) {
+    fb.className = 'rounded-lg border px-3 py-2 text-xs leading-relaxed bg-rose-50 border-rose-200 text-rose-900';
+    fb.textContent = 'Error de red al publicar en Instagram.';
+  } finally {
+    btn.disabled = false;
+    lbl.textContent = `Publicar en @${user}`;
+  }
 }
 
 function downloadSocialImage() {

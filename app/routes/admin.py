@@ -3231,6 +3231,7 @@ def _fetch_active_coupons(cur):
 @require_login
 def admin_comunicados():
     from ..mailer import get_smtp_status
+    from ..instagram_api import get_instagram_status
     db = get_db()
     cur = None
     try:
@@ -3255,6 +3256,7 @@ def admin_comunicados():
 
         coupons = _fetch_active_coupons(cur)
         smtp_status = get_smtp_status(db=db)
+        ig_status = get_instagram_status(db=db)
     finally:
         if cur is not None:
             try:
@@ -3271,6 +3273,7 @@ def admin_comunicados():
         announcements=announcements,
         coupons=coupons,
         smtp_status=smtp_status,
+        ig_status=ig_status,
     )
 
 
@@ -3690,6 +3693,7 @@ def _prepare_marketing_product_dict(p, prefer_navidad=False):
 def admin_marketing():
     """Estudio de Marketing y Generador de Piezas para Instagram (Post & Stories)."""
     from .store import _is_navidad_mode_active
+    from ..instagram_api import get_instagram_status
     prefer_navidad = _is_navidad_mode_active()
     db = get_db()
     cur = None
@@ -3717,6 +3721,7 @@ def admin_marketing():
         raw_products = cur.fetchall() or []
         products = [_prepare_marketing_product_dict(p, prefer_navidad=prefer_navidad) for p in raw_products]
         coupons = _fetch_active_coupons(cur)
+        ig_status = get_instagram_status(db=db)
     finally:
         if cur is not None:
             try:
@@ -3734,6 +3739,7 @@ def admin_marketing():
         products=products,
         first_product=first_product,
         coupons=coupons,
+        ig_status=ig_status,
         initial_caption=initial_caption,
     )
 
@@ -3841,63 +3847,139 @@ def api_marketing_product(sku):
     })
 
 
+@admin_bp.route('/admin/marketing/instagram-config', methods=['POST'])
+@require_login
+def admin_instagram_config():
+    """Guarda y verifica el Access Token oficial de Meta / Instagram Graph API."""
+    from ..instagram_api import (
+        get_instagram_config,
+        get_instagram_status,
+        verify_and_discover_account,
+    )
+    from .store import clear_settings_cache
+
+    data = request.get_json(silent=True) if request.is_json else request.form
+    data = data or {}
+    action = (data.get('action') or 'save').strip().lower()
+
+    db = get_db()
+    try:
+        if action == 'disconnect':
+            set_setting(db, 'ig_access_token', '')
+            set_setting(db, 'ig_account_id', '')
+            set_setting(db, 'ig_username', '')
+            set_setting(db, 'ig_api_mode', 'auto')
+            clear_settings_cache()
+            status = get_instagram_status(db=db)
+            return jsonify({
+                'ok': True,
+                'message': 'Conexión con Instagram API desconectada.',
+                'ig_status': status,
+            })
+
+        existing = get_instagram_config(db=db)
+        access_token = (data.get('access_token') or '').strip() or existing.get('access_token', '')
+        account_id = (data.get('account_id') or '').strip()
+        api_mode = (data.get('api_mode') or 'auto').strip().lower()
+        if api_mode not in ('auto', 'instagram_login', 'facebook_login'):
+            api_mode = 'auto'
+
+        ok, info, err = verify_and_discover_account(access_token, account_id=account_id, mode=api_mode)
+        if not ok:
+            return jsonify({'ok': False, 'error': err}), 400
+
+        set_setting(db, 'ig_access_token', access_token)
+        set_setting(db, 'ig_account_id', info['account_id'])
+        set_setting(db, 'ig_username', info['username'])
+        set_setting(db, 'ig_api_mode', info.get('api_mode') or api_mode)
+        clear_settings_cache()
+        status = get_instagram_status(db=db)
+    finally:
+        db.close()
+
+    try:
+        from ..audit import log_event
+        log_event(
+            category='admin',
+            action='instagram.api_connected',
+            details=f"Instagram API oficial conectada: @{info['username']} (ID {info['account_id']}, modo={info.get('api_mode')})",
+            severity='info',
+            actor_type='admin',
+            actor_id=session.get('user_id'),
+            actor_name=session.get('username'),
+            target=f"instagram:@{info['username']}",
+        )
+    except Exception:
+        pass
+
+    return jsonify({
+        'ok': True,
+        'message': f"¡Conectado oficialmente a @{info['username']} (ID: {info['account_id']})! Ya podés publicar Posts y Stories en 1 clic.",
+        'ig_status': status,
+    })
+
+
 @admin_bp.route('/api/marketing/publish-instagram', methods=['POST'])
-@csrf.exempt
 @require_login
 def api_marketing_publish_instagram():
     """
-    Intenta publicar en Instagram mediante credenciales o API.
-    Si Meta detecta IP de datacenter y solicita desafío/checkpoint,
-    retorna feedback estructurado con fallback guiado.
+    Publica la pieza 1080p generada (Post 1:1 o Story 9:16) directamente en Instagram
+    usando la API Oficial de Meta (Instagram Content Publishing API).
     """
+    from ..instagram_api import (
+        publish_instagram_image,
+        save_temp_instagram_jpeg,
+    )
+
     data = request.get_json(force=True, silent=True) or {}
-    username = (data.get('username') or '').strip()
-    password = (data.get('password') or '').strip()
+    image_data = data.get('image_data') or ''
     caption = (data.get('caption') or '').strip()
-    image_data = data.get('image_data')
+    media_format = (data.get('format') or 'post').strip().lower()
+    if media_format not in ('post', 'story'):
+        media_format = 'post'
+    sku = (data.get('sku') or '').strip()
 
-    if not username or not password:
-        return jsonify({
-            'ok': False,
-            'requires_manual': True,
-            'error': 'Debes ingresar el usuario y contraseña de Instagram para el intento de conexión.'
-        }), 400
+    if media_format == 'post' and not caption:
+        return jsonify({'ok': False, 'code': 'missing_caption', 'error': 'La descripción del post no puede estar vacía.'}), 400
 
-    if not caption:
-        return jsonify({'ok': False, 'error': 'La descripción del post no puede estar vacía.'}), 400
+    ok_img, filename, img_err = save_temp_instagram_jpeg(image_data)
+    if not ok_img:
+        return jsonify({'ok': False, 'code': 'invalid_image', 'error': img_err}), 400
 
-    # Intento seguro con instagrapi si está disponible en el entorno
+    # Build public HTTPS URL so Meta's fetcher can download the 1080p JPEG
+    host = (request.host or '').lower()
+    public_base = (os.environ.get('PUBLIC_BASE_URL') or '').strip().rstrip('/')
+    if public_base:
+        base_url = public_base
+    elif 'siyash.cl' in host:
+        base_url = 'https://siyash.cl'
+    else:
+        base_url = request.url_root.rstrip('/')
+    image_url = f"{base_url}/media/ig-publish/{filename}"
+
+    db = get_db()
     try:
-        from instagrapi import Client
-        cl = Client()
-        cl.set_user_agent("Instagram 219.0.0.12.117 Android")
-        cl.login(username, password)
-        # Si llegamos acá sin excepción de challenge o 2FA
-        return jsonify({
-            'ok': True,
-            'message': '¡Sesión iniciada correctamente en Instagram!'
-        })
-    except ImportError:
-        # instagrapi no instalado en el VPS, respuesta amigable con fallback directo
-        return jsonify({
-            'ok': False,
-            'requires_manual': True,
-            'error': 'Meta bloqueó la conexión automática por seguridad anti-bot (IP de servidor detectada). Usa el botón de descarga y abre Meta Business Suite para publicar con 1 clic sin riesgo de bloqueo.'
-        })
-    except Exception as e:
-        err_msg = str(e)
-        if 'challenge' in err_msg.lower() or 'checkpoint' in err_msg.lower() or 'two-factor' in err_msg.lower():
-            reason = "Instagram requiere verificación manual en dos pasos (2FA/Checkpoint). Por seguridad de la cuenta, recomendamos publicar mediante Meta Business Suite."
-        elif 'bad password' in err_msg.lower() or 'invalid' in err_msg.lower():
-            reason = "Usuario o contraseña de Instagram incorrectos."
-        else:
-            reason = f"Aviso de seguridad de Instagram: {err_msg}"
+        result = publish_instagram_image(db, image_url, caption=caption, media_format=media_format)
+    finally:
+        db.close()
 
-        return jsonify({
-            'ok': False,
-            'requires_manual': True,
-            'error': reason
-        })
+    try:
+        from ..audit import log_event
+        log_event(
+            category='admin',
+            action='instagram.published' if result.get('ok') else 'instagram.publish_failed',
+            details=f"Publicación {media_format} (sku={sku or 'comunicado'}): {result.get('message') or result.get('error')}",
+            severity='info' if result.get('ok') else 'warning',
+            actor_type='admin',
+            actor_id=session.get('user_id'),
+            actor_name=session.get('username'),
+            target=f"instagram:{media_format}:{sku or 'comunicado'}",
+        )
+    except Exception:
+        pass
+
+    status_code = 200 if result.get('ok') else (400 if result.get('code') in ('not_configured', 'invalid_image_url') else 502)
+    return jsonify(result), status_code
 
 
 # ==============================================================================

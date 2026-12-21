@@ -7,6 +7,9 @@
 <link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400;0,6..96,500;0,6..96,600;1,6..96,400&family=Cinzel:wght@400;500;600;700&family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&family=Jost:wght@300;400;500;600;700&family=Montserrat:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
 <script src="/static/js/siyash_editorial_studio.js"></script>
 
+<!-- CSRF Token for official Instagram API calls -->
+<input type="hidden" id="csrf_token_marketing" name="csrf_token" value="{{ csrf_token() }}"/>
+
 <!-- Header Editorial Siyash -->
 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
   <div>
@@ -262,15 +265,35 @@
       <canvas id="marketingCanvas" class="max-w-full max-h-[520px] w-auto h-auto object-contain rounded shadow-2xl ring-1 ring-white/10 transition-all"></canvas>
     </div>
 
+    {% set ig = ig_status if ig_status is defined else {'configured': false, 'has_token': false, 'account_id': '', 'username': 'siyash.cl', 'api_mode': 'auto'} %}
     <div class="w-full mt-4 space-y-2">
-      <button type="button" onclick="descargarImagenPNG()" class="w-full py-3 px-4 bg-slate-900 text-white text-xs font-semibold rounded-lg hover:bg-black shadow-md flex items-center justify-center gap-2 transition-all">
-        <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-        Descargar Imagen HD (PNG 1080p)
+      <!-- Estado de Conexión API Oficial Instagram -->
+      <div id="ig_status_pill" class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-[11px] {{ 'bg-emerald-50 border-emerald-200 text-emerald-900' if ig.configured else 'bg-slate-50 border-slate-200 text-slate-600' }}">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <span id="ig_status_dot" class="w-2 h-2 rounded-full shrink-0 {{ 'bg-emerald-500' if ig.configured else 'bg-amber-400' }}"></span>
+          <span id="ig_status_text" class="truncate font-medium">
+            {% if ig.configured %}
+              Conectado · @{{ ig.username }} (API Oficial)
+            {% else %}
+              Instagram API sin conectar
+            {% endif %}
+          </span>
+        </div>
+        <button type="button" onclick="abrirModalInstagram()" class="shrink-0 text-[10px] font-semibold underline hover:text-black">
+          {{ 'Configurar' if ig.configured else 'Conectar API' }}
+        </button>
+      </div>
+
+      <button type="button" id="btn_publish_ig" onclick="publicarEnInstagram()" class="w-full py-3 px-4 bg-gradient-to-r from-slate-900 via-slate-800 to-black text-white text-xs font-semibold rounded-lg hover:opacity-95 shadow-md flex items-center justify-center gap-2 transition-all">
+        <svg class="w-4 h-4 text-rose-400" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>
+        <span id="btn_publish_ig_label">Publicar Post en @{{ ig.username }}</span>
       </button>
 
-      <button type="button" onclick="abrirModalInstagram()" class="w-full py-2.5 px-4 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-medium rounded-lg flex items-center justify-center gap-2 transition-all">
-        <svg class="w-3.5 h-3.5 text-slate-500" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>
-        Publicación Automática / Conexión
+      <div id="ig_publish_feedback" class="hidden rounded-lg border px-3 py-2 text-xs leading-relaxed"></div>
+
+      <button type="button" onclick="descargarImagenPNG()" class="w-full py-2.5 px-4 bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 text-xs font-semibold rounded-lg flex items-center justify-center gap-2 transition-all">
+        <svg class="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+        Descargar Imagen HD (PNG 1080p)
       </button>
     </div>
   </div>
@@ -312,42 +335,62 @@
   </div>
 </div>
 
-<!-- Modal para Bot / Automatización de Instagram -->
-<div id="modal_instagram" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-  <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 relative">
+<!-- Modal Configuración Oficial Instagram Graph API (Meta) -->
+<div id="modal_instagram" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) cerrarModalInstagram()">
+  <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full p-6 relative max-h-[90vh] overflow-y-auto">
     <div class="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
       <div class="flex items-center gap-2">
         <div class="w-8 h-8 rounded-full bg-slate-900 flex items-center justify-center text-white">
           <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>
         </div>
-        <h3 class="text-sm font-bold text-slate-900 font-serif">Conexión con Instagram</h3>
+        <div>
+          <h3 class="text-sm font-bold text-slate-900 font-serif">Instagram Graph API Oficial (Meta)</h3>
+          <p class="text-[10px] text-slate-400">Publicación real de Posts y Stories en 1 clic sin usar tu contraseña.</p>
+        </div>
       </div>
       <button onclick="cerrarModalInstagram()" class="text-slate-400 hover:text-slate-600 p-1">
         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
       </button>
     </div>
 
-    <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 mb-4 text-xs text-slate-700 leading-relaxed">
-      <p class="font-semibold text-slate-900 flex items-center gap-1.5 mb-1">
-        <svg class="w-4 h-4 text-slate-500 shrink-0" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd"/></svg>
-        Seguridad de Cuenta Meta
-      </p>
-      Si Meta solicita verificación 2FA, el sistema te provee el botón de 1 clic para abrir <b>Meta Business Suite</b> con la imagen descargada y el texto copiado.
+    <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 mb-4 text-[11px] text-slate-700 leading-relaxed space-y-1.5">
+      <p class="font-bold text-slate-900">Cómo obtener tu Access Token (5 min, 1 sola vez):</p>
+      <ol class="list-decimal pl-4 space-y-1">
+        <li>Entra a <a href="https://developers.facebook.com/apps/" target="_blank" rel="noopener noreferrer" class="underline font-semibold text-slate-900">developers.facebook.com/apps</a> → <b>Crear app</b> → selecciona <b>Otros</b> → <b>Empresa (Business)</b>.</li>
+        <li>Agrega el producto <b>Instagram</b> → <b>API setup with Instagram login</b> (no requiere Página de Facebook) → clic en <b>Generate Token</b> e inicia sesión con <b>@siyash.cl</b>.</li>
+        <li>Pega el Token abajo y haz clic en <b>Verificar y Guardar</b>. Siyash detecta automáticamente el ID de tu cuenta.</li>
+      </ol>
     </div>
 
-    <form id="bot_form" onsubmit="ejecutarBotInstagram(event)" class="space-y-3">
+    <form id="ig_config_form" onsubmit="guardarConfigInstagram(event)" class="space-y-3">
       <div>
-        <label class="block text-[10px] uppercase tracking-widest font-semibold text-slate-600 mb-1">Usuario de Instagram</label>
-        <input type="text" id="insta_user" required placeholder="ej: siyash.cl" class="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900">
+        <label class="block text-[10px] uppercase tracking-widest font-semibold text-slate-600 mb-1">Access Token de Meta / Instagram *</label>
+        <textarea id="ig_access_token_input" rows="3" placeholder="{{ '•••••••• (Token guardado — pega uno nuevo solo si deseas reemplazarlo)' if ig.has_token else 'Pega aquí tu token (empieza con IGAA... o EAA...)' }}" class="w-full text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"></textarea>
       </div>
-      <div>
-        <label class="block text-[10px] uppercase tracking-widest font-semibold text-slate-600 mb-1">Contraseña</label>
-        <input type="password" id="insta_pass" required placeholder="••••••••••••" class="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900">
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-[10px] uppercase tracking-widest font-semibold text-slate-600 mb-1">IG Account ID <span class="font-normal text-slate-400">(auto-detecta)</span></label>
+          <input type="text" id="ig_account_id_input" value="{{ ig.account_id }}" placeholder="Dejar vacío para detectar" class="w-full text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900">
+        </div>
+        <div>
+          <label class="block text-[10px] uppercase tracking-widest font-semibold text-slate-600 mb-1">Tipo de API Meta</label>
+          <select id="ig_api_mode_input" class="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-900">
+            <option value="auto" {{ 'selected' if ig.api_mode == 'auto' }}>Automático (recomendado)</option>
+            <option value="instagram_login" {{ 'selected' if ig.api_mode == 'instagram_login' }}>Instagram Login (IGAA...)</option>
+            <option value="facebook_login" {{ 'selected' if ig.api_mode == 'facebook_login' }}>Facebook Graph (EAA...)</option>
+          </select>
+        </div>
       </div>
+
       <div id="bot_status" class="hidden text-xs p-3 rounded-lg"></div>
-      <div class="pt-2 flex gap-2">
-        <button type="button" onclick="cerrarModalInstagram()" class="flex-1 py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition-colors">Cancelar</button>
-        <button type="submit" id="btn-submit-bot" class="flex-1 py-2.5 px-4 bg-slate-900 hover:bg-black text-white text-xs font-semibold rounded-lg shadow-sm transition-all flex items-center justify-center gap-1.5"><span>Intentar Conexión</span></button>
+
+      <div class="pt-2 flex flex-wrap gap-2">
+        {% if ig.configured %}
+        <button type="button" onclick="desconectarInstagram()" class="py-2.5 px-3 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold rounded-lg transition-colors">Desconectar</button>
+        {% endif %}
+        <button type="button" onclick="cerrarModalInstagram()" class="flex-1 py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition-colors">Cerrar</button>
+        <button type="submit" id="btn-submit-bot" class="flex-1 py-2.5 px-4 bg-slate-900 hover:bg-black text-white text-xs font-semibold rounded-lg shadow-sm transition-all flex items-center justify-center gap-1.5"><span>Verificar y Guardar</span></button>
       </div>
     </form>
   </div>
@@ -506,6 +549,7 @@ function setStudioFormat(fmt) {
     btnPost.className = 'py-2 px-3 rounded-md text-slate-600 hover:text-slate-900 transition-all flex items-center justify-center gap-1.5';
     resInd.innerText = '1080 × 1920';
   }
+  updatePublishButtonLabel();
   renderStudio();
 }
 
@@ -631,6 +675,44 @@ function descargarImagenPNG() {
   }
 }
 
+let igConnectedState = {{ (ig_status if ig_status is defined else {'configured': false, 'username': 'siyash.cl'})|tojson }};
+
+function getMarketingCsrf() {
+  const el = document.getElementById('csrf_token_marketing');
+  return el ? el.value : '';
+}
+
+function updatePublishButtonLabel() {
+  const lbl = document.getElementById('btn_publish_ig_label');
+  if (!lbl) return;
+  const user = (igConnectedState && igConnectedState.username) ? igConnectedState.username : 'siyash.cl';
+  lbl.textContent = currentFormat === 'story' ? `Publicar Story en @${user}` : `Publicar Post en @${user}`;
+}
+
+function updateIgStatusUI(st) {
+  if (!st) return;
+  igConnectedState = st;
+  const pill = document.getElementById('ig_status_pill');
+  const dot = document.getElementById('ig_status_dot');
+  const txt = document.getElementById('ig_status_text');
+  if (pill && dot && txt) {
+    if (st.configured) {
+      pill.className = 'flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-[11px] bg-emerald-50 border-emerald-200 text-emerald-900';
+      dot.className = 'w-2 h-2 rounded-full shrink-0 bg-emerald-500';
+      txt.textContent = `Conectado · @${st.username || 'siyash.cl'} (API Oficial)`;
+    } else {
+      pill.className = 'flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-[11px] bg-slate-50 border-slate-200 text-slate-600';
+      dot.className = 'w-2 h-2 rounded-full shrink-0 bg-amber-400';
+      txt.textContent = 'Instagram API sin conectar';
+    }
+  }
+  if (st.account_id) {
+    const idInp = document.getElementById('ig_account_id_input');
+    if (idInp) idInp.value = st.account_id;
+  }
+  updatePublishButtonLabel();
+}
+
 function abrirModalInstagram() { document.getElementById('modal_instagram').classList.remove('hidden'); }
 function cerrarModalInstagram() {
   document.getElementById('modal_instagram').classList.add('hidden');
@@ -639,37 +721,137 @@ function cerrarModalInstagram() {
   statusEl.innerText = '';
 }
 
-async function ejecutarBotInstagram(e) {
+async function guardarConfigInstagram(e) {
   e.preventDefault();
   const btn = document.getElementById('btn-submit-bot');
   const statusEl = document.getElementById('bot_status');
-  const u = document.getElementById('insta_user').value.trim();
-  const p = document.getElementById('insta_pass').value.trim();
-  const caption = document.getElementById('instagram_caption').value;
+  const token = (document.getElementById('ig_access_token_input').value || '').trim();
+  const accountId = (document.getElementById('ig_account_id_input').value || '').trim();
+  const apiMode = document.getElementById('ig_api_mode_input').value || 'auto';
+
   btn.disabled = true;
-  btn.innerText = 'Conectando...';
+  btn.textContent = 'Verificando con Meta...';
   statusEl.className = 'hidden';
   try {
-    const res = await fetch('/api/marketing/publish-instagram', {
+    const res = await fetch('/admin/marketing/instagram-config', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: u, password: p, caption: caption, sku: currentProduct ? currentProduct.sku : '' })
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': getMarketingCsrf()
+      },
+      body: JSON.stringify({ access_token: token, account_id: accountId, api_mode: apiMode })
     });
+    const ct = res.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) {
+      statusEl.className = 'text-xs p-3 rounded-lg bg-rose-50 text-rose-800 border border-rose-200 block';
+      statusEl.textContent = 'Sesión expirada. Recarga la página e intenta nuevamente.';
+      return;
+    }
     const data = await res.json();
-    if (data.ok) {
+    if (res.ok && data.ok) {
       statusEl.className = 'text-xs p-3 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 block';
-      statusEl.textContent = '¡Éxito! ' + (data.message || '');
+      statusEl.textContent = '✓ ' + data.message;
+      document.getElementById('ig_access_token_input').value = '';
+      if (data.ig_status) updateIgStatusUI(data.ig_status);
     } else {
-      statusEl.className = 'text-xs p-3 rounded-lg bg-slate-50 text-slate-800 border border-slate-200 block leading-relaxed';
-      statusEl.innerHTML = `<p class="font-bold text-slate-900 mb-1">Aviso de Seguridad de Meta:</p><p class="mb-2 text-slate-600"></p><button type="button" onclick="descargarImagenPNG(); copiarTextoPortapapeles(); window.open('https://business.facebook.com/latest/composer', '_blank');" class="py-1.5 px-3 bg-slate-900 text-white rounded text-[11px] font-semibold hover:bg-black transition-colors">Descargar Imagen + Abrir Meta Composer</button>`;
-      statusEl.querySelector('p.mb-2').textContent = data.error || '';
+      statusEl.className = 'text-xs p-3 rounded-lg bg-rose-50 text-rose-800 border border-rose-200 block';
+      statusEl.textContent = '✕ ' + (data.error || data.message || 'No se pudo verificar el token con Meta.');
     }
   } catch (err) {
     statusEl.className = 'text-xs p-3 rounded-lg bg-rose-50 text-rose-800 border border-rose-200 block';
-    statusEl.innerText = `Error de conexión: ${err.message}`;
+    statusEl.textContent = 'Error de red al verificar el token con Meta.';
   } finally {
     btn.disabled = false;
-    btn.innerHTML = '<span>Intentar Conexión</span>';
+    btn.innerHTML = '<span>Verificar y Guardar</span>';
+  }
+}
+
+async function desconectarInstagram() {
+  if (!confirm('¿Desconectar la API oficial de Instagram?')) return;
+  try {
+    const res = await fetch('/admin/marketing/instagram-config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getMarketingCsrf() },
+      body: JSON.stringify({ action: 'disconnect' })
+    });
+    const data = await res.json();
+    if (data.ok && data.ig_status) updateIgStatusUI(data.ig_status);
+    cerrarModalInstagram();
+  } catch (err) {
+    alert('No se pudo desconectar.');
+  }
+}
+
+async function publicarEnInstagram() {
+  if (!igConnectedState || !igConnectedState.configured) {
+    abrirModalInstagram();
+    return;
+  }
+  const kind = currentFormat === 'story' ? 'Story (9:16)' : 'Post (1:1)';
+  const user = igConnectedState.username || 'siyash.cl';
+  if (!confirm(`¿Publicar ahora este ${kind} directamente en @${user}?`)) return;
+
+  const btn = document.getElementById('btn_publish_ig');
+  const lbl = document.getElementById('btn_publish_ig_label');
+  const fb = document.getElementById('ig_publish_feedback');
+
+  let jpegDataUrl = '';
+  try {
+    jpegDataUrl = canvas.toDataURL('image/jpeg', 0.94);
+  } catch (err) {
+    fb.className = 'rounded-lg border px-3 py-2 text-xs leading-relaxed bg-rose-50 border-rose-200 text-rose-800';
+    fb.textContent = 'No se pudo exportar la imagen del lienzo (CORS de imagen externa). Descarga el PNG y súbelo desde Meta Business Suite.';
+    return;
+  }
+
+  btn.disabled = true;
+  btn.classList.add('opacity-60', 'cursor-wait');
+  lbl.textContent = `Publicando ${kind}...`;
+  fb.className = 'rounded-lg border px-3 py-2 text-xs leading-relaxed bg-slate-50 border-slate-200 text-slate-700';
+  fb.textContent = 'Subiendo imagen HD a Meta Graph API y confirmando publicación...';
+
+  try {
+    const res = await fetch('/api/marketing/publish-instagram', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': getMarketingCsrf()
+      },
+      body: JSON.stringify({
+        image_data: jpegDataUrl,
+        caption: document.getElementById('instagram_caption').value,
+        format: currentFormat,
+        sku: currentProduct ? currentProduct.sku : ''
+      })
+    });
+    const ct = res.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) {
+      fb.className = 'rounded-lg border px-3 py-2 text-xs leading-relaxed bg-rose-50 border-rose-200 text-rose-800';
+      fb.textContent = 'Sesión expirada. Recarga la página e intenta nuevamente.';
+      return;
+    }
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      fb.className = 'rounded-lg border px-3 py-2 text-xs leading-relaxed bg-emerald-50 border-emerald-200 text-emerald-900';
+      const safeLink = (typeof data.permalink === 'string' && /^https:\/\//i.test(data.permalink)) ? data.permalink : '';
+      const linkHtml = safeLink
+        ? ` <a href="${escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer" class="underline font-bold">Ver en Instagram →</a>`
+        : '';
+      fb.innerHTML = `<strong>✓ ${escapeHtml(data.message)}</strong>${linkHtml}`;
+    } else {
+      fb.className = 'rounded-lg border px-3 py-2 text-xs leading-relaxed bg-rose-50 border-rose-200 text-rose-900';
+      const cfgBtn = data.code === 'not_configured'
+        ? ' <button type="button" onclick="abrirModalInstagram()" class="underline font-bold ml-1">Configurar API</button>'
+        : '';
+      fb.innerHTML = `<strong>✕ No se pudo publicar:</strong> ${escapeHtml(data.error || data.message || 'Error de Meta API')}${cfgBtn}`;
+    }
+  } catch (err) {
+    fb.className = 'rounded-lg border px-3 py-2 text-xs leading-relaxed bg-rose-50 border-rose-200 text-rose-900';
+    fb.textContent = 'Error de red al publicar en Instagram.';
+  } finally {
+    btn.disabled = false;
+    btn.classList.remove('opacity-60', 'cursor-wait');
+    updatePublishButtonLabel();
   }
 }
 
