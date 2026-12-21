@@ -533,7 +533,13 @@ def compare():
 @require_login
 def admin_inventario():
     query = request.args.get('q', '').strip()
-    page = max(1, int(request.args.get('page', 1) or 1))
+    tab = request.args.get('tab', 'todos').strip().lower()
+    if tab not in ('todos', 'disponibles', 'no_disponibles'):
+        tab = 'todos'
+    try:
+        page = max(1, int(request.args.get('page', 1) or 1))
+    except (TypeError, ValueError):
+        page = 1
     per_page = 50
 
     db = get_db()
@@ -547,41 +553,66 @@ def admin_inventario():
     sql = '''SELECT p.sku, p.ean, p.nombre, p.linea, p.genero, p.stock, p.is_active, p.aroma_family,
                     p.precio_mayorista AS precio_mayor,
                     p.precio_venta
-             FROM products p'''
+             FROM products p
+             WHERE 1=1'''
     params = []
+    if tab == 'disponibles':
+        sql += ' AND p.is_active = 1 AND COALESCE(p.stock, 0) > 0'
+    elif tab == 'no_disponibles':
+        sql += ' AND (COALESCE(p.is_active, 0) = 0 OR COALESCE(p.stock, 0) <= 0)'
+
     if query:
-        sql += ' WHERE (p.nombre LIKE %s OR p.sku LIKE %s OR p.linea LIKE %s OR (p.ean IS NOT NULL AND p.ean LIKE %s))'
+        sql += ' AND (p.nombre LIKE %s OR p.sku LIKE %s OR p.linea LIKE %s OR (p.ean IS NOT NULL AND p.ean LIKE %s))'
         like = f'%{query}%'
         params.extend([like, like, like, like])
     sql += ' ORDER BY p.linea, p.nombre'
 
     cur.execute(f'SELECT COUNT(*) AS cnt FROM ({sql}) AS t', params)
     total = cur.fetchone()['cnt']
+    total_pages = (total + per_page - 1) // per_page if total else 1
+    page = min(page, total_pages)
     offset = (page - 1) * per_page
     cur.execute(f'{sql} LIMIT %s OFFSET %s', params + [per_page, offset])
     products = cur.fetchall()
-    total_pages = (total + per_page - 1) // per_page if total else 1
     for p in products:
         p['genero_norm'] = _norm_genero(p.get('genero'))
 
-    cur.execute('SELECT COUNT(*) AS cnt FROM products WHERE is_active = 1 AND stock > 0')
-    activos = cur.fetchone()['cnt']
+    cur.execute('''
+        SELECT
+            COUNT(*) AS c_todos,
+            SUM(CASE WHEN is_active = 1 AND COALESCE(stock, 0) > 0 THEN 1 ELSE 0 END) AS c_disponibles,
+            SUM(CASE WHEN COALESCE(is_active, 0) = 0 OR COALESCE(stock, 0) <= 0 THEN 1 ELSE 0 END) AS c_no_disponibles
+        FROM products
+    ''')
+    counts_row = cur.fetchone() or {}
+    total_catalogo = int(counts_row.get('c_todos') or 0)
+    activos = int(counts_row.get('c_disponibles') or 0)
+    no_disponibles = int(counts_row.get('c_no_disponibles') or 0)
     db.close()
 
-    return render_template('inventario.html', products=products, query=query,
-                           total=total, page=page, per_page=per_page, total_pages=total_pages,
+    return render_template('inventario.html', products=products, query=query, tab=tab,
+                           total=total, total_catalogo=total_catalogo,
+                           page=page, per_page=per_page, total_pages=total_pages,
                            margen_tienda=margen, costo_envio=costo_envio, incluir_envio=incluir_envio,
-                           activos=activos,
+                           activos=activos, no_disponibles=no_disponibles,
                            familias=sorted(AROMA_FAMILIES.keys()))
 
 @admin_bp.route('/admin/activar-todo')
 @require_login
 def admin_activar_todo():
     db = get_db()
-    cur = db.cursor()
-    cur.execute("UPDATE products SET is_active = 1, stock = CASE WHEN stock <= 0 THEN 5 ELSE stock END WHERE precio_venta > 0")
-    db.commit()
-    rebuild_storefront_cache(db)
+    try:
+        cur = db.cursor()
+        cur.execute("UPDATE products SET is_active = 1, stock = CASE WHEN stock <= 0 THEN 5 ELSE stock END WHERE precio_venta > 0")
+        db.commit()
+        rebuild_storefront_cache(db)
+    finally:
+        db.close()
+    try:
+        from .store import clear_store_cache
+        clear_store_cache()
+    except Exception:
+        pass
     flash('Todo el catálogo con precio ha sido activado y publicado.', 'success')
     return redirect(url_for('admin.admin_inventario'))
 
@@ -600,6 +631,11 @@ def update_inventory():
         cur.execute('UPDATE products SET stock=%s, is_active=%s, aroma_family=%s WHERE sku=%s',
                [stock, 1 if is_active else 0, aroma_family, sku])
         db.commit()
+        try:
+            from .store import clear_store_cache
+            clear_store_cache()
+        except Exception:
+            pass
         return jsonify({'ok': True})
     except Exception as e:
         db.rollback()

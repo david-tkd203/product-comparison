@@ -6,7 +6,9 @@
   <div>
     <h1 class="text-xl sm:text-2xl font-bold text-slate-900">Inventario de la tienda</h1>
     <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
-      {{ total }} productos · <span class="text-emerald-600 font-medium">{{ activos }} visibles en siyash.cl</span>
+      {{ total_catalogo if total_catalogo is defined else total }} productos ·
+      <span class="text-emerald-600 font-medium">{{ activos }} disponibles en siyash.cl</span> ·
+      <span class="text-rose-600 font-medium">{{ no_disponibles if no_disponibles is defined else 0 }} no disponibles</span>
     </p>
     
     <p class="text-[11px] text-slate-400 mt-1">Un producto aparece en la tienda solo si está <b>activo</b> y con <b>stock &gt; 0</b>. La cantidad nunca se muestra al cliente.</p>
@@ -99,17 +101,35 @@
   </div>
 </div>
 
+<!-- Pestañas de Disponibilidad -->
+{% set current_tab = tab if tab is defined else 'todos' %}
+<div class="flex flex-wrap items-center gap-2 mb-4 border-b border-slate-200 pb-3">
+  <a href="/admin/inventario?tab=todos{% if query %}&q={{ query | urlencode }}{% endif %}" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors {{ 'bg-slate-900 text-white shadow-sm' if current_tab == 'todos' else 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50' }}">
+    <span>Todos</span>
+    <span class="px-1.5 py-0.5 rounded text-[10px] {{ 'bg-white/20 text-white' if current_tab == 'todos' else 'bg-slate-100 text-slate-600' }}">{{ total_catalogo if total_catalogo is defined else total }}</span>
+  </a>
+  <a href="/admin/inventario?tab=disponibles{% if query %}&q={{ query | urlencode }}{% endif %}" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors {{ 'bg-emerald-600 text-white shadow-sm' if current_tab == 'disponibles' else 'bg-white border border-slate-200 text-slate-600 hover:bg-emerald-50 hover:text-emerald-700' }}">
+    <span>Disponibles en tienda</span>
+    <span class="px-1.5 py-0.5 rounded text-[10px] {{ 'bg-white/20 text-white' if current_tab == 'disponibles' else 'bg-emerald-50 text-emerald-700' }}">{{ activos }}</span>
+  </a>
+  <a href="/admin/inventario?tab=no_disponibles{% if query %}&q={{ query | urlencode }}{% endif %}" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors {{ 'bg-rose-600 text-white shadow-sm' if current_tab == 'no_disponibles' else 'bg-white border border-rose-200 text-rose-700 hover:bg-rose-50' }}">
+    <span>No disponibles</span>
+    <span class="px-1.5 py-0.5 rounded text-[10px] {{ 'bg-white/20 text-white' if current_tab == 'no_disponibles' else 'bg-rose-100 text-rose-700' }}">{{ no_disponibles if no_disponibles is defined else 0 }}</span>
+  </a>
+</div>
+
 <form method="get" class="bg-white rounded-xl shadow-sm border border-slate-200 p-3 sm:p-4 mb-4">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+  <input type="hidden" name="tab" value="{{ current_tab }}"/>
   <div class="flex flex-wrap gap-2 sm:gap-3">
     <input name="q" value="{{ query }}" placeholder="Buscar nombre, SKU o marca..." class="flex-1 min-w-[180px] px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent">
     <button type="submit" class="px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 transition-colors w-full sm:w-auto">Buscar</button>
+    {% if query %}
+    <a href="/admin/inventario?tab={{ current_tab }}" class="px-3 py-2 text-sm text-slate-500 hover:text-slate-700">Limpiar</a>
+    {% endif %}
   </div>
 </form>
 
-{% macro page_link(p) %}
-  ?q={{ query | urlencode }}&page={{ p }}
-{% endmacro %}
+{% macro page_link(p) %}?tab={{ current_tab }}&q={{ query | urlencode }}&page={{ p }}{% endmacro %}
 
 {% if products %}
 <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
@@ -134,7 +154,14 @@
         {% for p in products %}
         <tr data-sku="{{ p['sku'] }}" class="align-middle">
           <td class="px-4 py-2 text-slate-700 whitespace-nowrap">{{ p['linea'] }}</td>
-          <td class="px-4 py-2 text-slate-900 max-w-[220px] truncate" title="{{ p['nombre'] }}">{{ p['nombre'] }}</td>
+          <td class="px-4 py-2 text-slate-900 max-w-[240px]">
+            <div class="truncate" title="{{ p['nombre'] }}">{{ p['nombre'] }}</div>
+            {% if not p['is_active'] %}
+              <span class="inline-block mt-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">No disponible</span>
+            {% elif (p['stock'] or 0) <= 0 %}
+              <span class="inline-block mt-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">Sin stock</span>
+            {% endif %}
+          </td>
           <td class="px-4 py-2 text-xs">
             <div class="font-mono text-slate-800 font-semibold">{{ p['sku'] }}</div>
             {% if p.get('ean') %}
@@ -195,7 +222,15 @@
 {% endif %}
 
 {% elif total == 0 %}
-<div class="text-center py-12 text-slate-400">Sin resultados. Probá con otros filtros.</div>
+<div class="text-center py-12 text-slate-400">
+  {% if current_tab == 'no_disponibles' and not query %}
+    No hay perfumes no disponibles en este momento.
+  {% elif current_tab == 'disponibles' and not query %}
+    No hay perfumes disponibles en tienda en este momento.
+  {% else %}
+    Sin resultados. Probá con otros filtros.
+  {% endif %}
+</div>
 {% endif %}
 
 <script>
