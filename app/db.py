@@ -555,6 +555,8 @@ def init_db():
 
     _add_column_if_missing(cur, 'coupons', 'shopify_price_rule_id', 'VARCHAR(50) DEFAULT NULL')
     _add_column_if_missing(cur, 'coupons', 'shopify_discount_code_id', 'VARCHAR(50) DEFAULT NULL')
+    _add_column_if_missing(cur, 'coupons', 'es_privado', 'TINYINT(1) NOT NULL DEFAULT 0')
+    _add_column_if_missing(cur, 'coupons', 'solo_registrados', 'TINYINT(1) NOT NULL DEFAULT 0')
     _add_column_if_missing(cur, 'customers', 'shopify_customer_id', 'VARCHAR(50) DEFAULT NULL')
     _add_column_if_missing(cur, 'customers', 'terminos_aceptados_at', 'DATETIME DEFAULT NULL')
 
@@ -714,6 +716,18 @@ def init_db():
 
         cur.execute("INSERT IGNORE INTO settings (setting_key, setting_value) VALUES ('navidad_mode_active', '0')")
         cur.execute("INSERT IGNORE INTO settings (setting_key, setting_value) VALUES ('navidad_snow_enabled', '1')")
+
+        # One-time migration: hide La UnionRP code SIYASHXNRP from public profile & require registered user
+        cur.execute("SELECT setting_value FROM settings WHERE setting_key = 'migration_siyashxnrp_private_v1'")
+        if not cur.fetchone():
+            cur.execute(
+                "UPDATE coupons SET es_privado = 1, solo_registrados = 1 WHERE UPPER(codigo) = %s",
+                ['SIYASHXNRP'],
+            )
+            cur.execute(
+                "INSERT INTO settings (setting_key, setting_value) VALUES ('migration_siyashxnrp_private_v1', '1') "
+                "ON DUPLICATE KEY UPDATE setting_value = '1'"
+            )
     except Exception:
         pass
 

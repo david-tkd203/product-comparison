@@ -616,6 +616,9 @@ def _validate_coupon_logic(cur, codigo, subtotal, customer_id=None):
     if limite_usos is not None and usos_actuales >= limite_usos:
         return False, 'Este cupón ha alcanzado el límite máximo de usos.', None
 
+    if c.get('solo_registrados') and not customer_id:
+        return False, 'Debes registrarte o iniciar sesión en Club Siyash para usar este cupón exclusivo.', None
+
     coupon_customer_id = c.get('customer_id')
     if coupon_customer_id is not None:
         if not customer_id:
@@ -1027,7 +1030,29 @@ def api_checkout_shopify():
         }), 400
 
     checkout_params = []
-    cupon_codigo = str(data.get('cupon_codigo') or '').strip().upper()
+    user_cupon_codigo = str(data.get('cupon_codigo') or '').strip().upper()
+    cupon_codigo = user_cupon_codigo
+    if user_cupon_codigo:
+        cur.execute('SELECT * FROM coupons WHERE codigo = %s', [user_cupon_codigo])
+        c_row = cur.fetchone()
+        if c_row:
+            if not c_row.get('is_active'):
+                return jsonify({'ok': False, 'error': 'Este cupón no se encuentra activo.'}), 400
+            now_dt = datetime.now()
+            if c_row.get('valido_desde') and now_dt < c_row['valido_desde']:
+                return jsonify({'ok': False, 'error': 'Este cupón aún no está vigente.'}), 400
+            if c_row.get('valido_hasta') and now_dt > c_row['valido_hasta']:
+                return jsonify({'ok': False, 'error': 'Este cupón ha expirado.'}), 400
+            if c_row.get('limite_usos') is not None and (c_row.get('usos_actuales') or 0) >= c_row['limite_usos']:
+                return jsonify({'ok': False, 'error': 'Este cupón ha alcanzado el límite máximo de usos.'}), 400
+            sess_cid = session.get('customer_id')
+            if c_row.get('solo_registrados') and not sess_cid:
+                return jsonify({'ok': False, 'error': 'Debes registrarte o iniciar sesión en Club Siyash para usar este cupón exclusivo.'}), 400
+            if c_row.get('customer_id') is not None:
+                if not sess_cid:
+                    return jsonify({'ok': False, 'error': 'Debes iniciar sesión con tu cuenta para usar este cupón exclusivo.'}), 400
+                if int(sess_cid) != int(c_row['customer_id']):
+                    return jsonify({'ok': False, 'error': 'Este cupón exclusivo no pertenece a tu cuenta.'}), 400
     if not cupon_codigo:
         from ..db import _get_incluir_envio
         if _get_incluir_envio(db):

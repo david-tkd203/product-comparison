@@ -1588,6 +1588,9 @@ def admin_cupones():
             except (ValueError, TypeError):
                 customer_id = None
 
+        es_privado = 1 if request.form.get('es_privado') == '1' else 0
+        solo_registrados = 1 if (request.form.get('solo_registrados') == '1' or customer_id is not None) else 0
+
         valido_hasta = None
         if valido_hasta_raw:
             try:
@@ -1621,9 +1624,9 @@ def admin_cupones():
             return redirect(url_for('admin.admin_cupones'))
 
         cur.execute(
-            '''INSERT INTO coupons (codigo, tipo, valor, minimo_compra, limite_usos, customer_id, valido_hasta, is_active)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, 1)''',
-            [codigo, tipo, valor, minimo_compra, limite_usos, customer_id, valido_hasta]
+            '''INSERT INTO coupons (codigo, tipo, valor, minimo_compra, limite_usos, customer_id, valido_hasta, is_active, es_privado, solo_registrados)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, 1, %s, %s)''',
+            [codigo, tipo, valor, minimo_compra, limite_usos, customer_id, valido_hasta, es_privado, solo_registrados]
         )
         coupon_id = cur.lastrowid
         if hasattr(db, 'commit'):
@@ -1733,6 +1736,49 @@ def admin_cupon_toggle(coupon_id):
 
     flash(f"Cupón '{coupon['codigo']}' {'activado y sincronizado con Shopify' if new_status else 'desactivado'}.", 'success')
     return redirect(url_for('admin.admin_cupones'))
+
+
+@admin_bp.route('/admin/cupones/<int:coupon_id>/visibilidad', methods=['POST'])
+@require_login
+def admin_cupon_visibilidad(coupon_id):
+    action = (request.form.get('field') or 'es_privado').strip()
+    db = get_db()
+    cur = None
+    try:
+        cur = db.cursor(dictionary=True)
+        cur.execute('SELECT * FROM coupons WHERE id = %s', [coupon_id])
+        coupon = cur.fetchone()
+        if not coupon:
+            flash('Cupón no encontrado.', 'error')
+            return redirect(url_for('admin.admin_cupones'))
+
+        if action == 'solo_registrados':
+            new_val = 0 if coupon.get('solo_registrados') else 1
+            cur.execute('UPDATE coupons SET solo_registrados = %s WHERE id = %s', [new_val, coupon_id])
+            db.commit()
+            msg = (
+                f"Cupón '{coupon['codigo']}' ahora exige usuario registrado (sesión iniciada)."
+                if new_val
+                else f"Cupón '{coupon['codigo']}' ahora permite compras sin registro."
+            )
+        else:
+            new_val = 0 if coupon.get('es_privado') else 1
+            cur.execute('UPDATE coupons SET es_privado = %s WHERE id = %s', [new_val, coupon_id])
+            db.commit()
+            msg = (
+                f"Cupón '{coupon['codigo']}' marcado como PRIVADO (oculto de 'Mis Cupones'; solo válido ingresando el código)."
+                if new_val
+                else f"Cupón '{coupon['codigo']}' marcado como PÚBLICO (visible en 'Mis Cupones')."
+            )
+        flash(msg, 'success')
+        return redirect(url_for('admin.admin_cupones'))
+    finally:
+        if cur is not None:
+            try:
+                cur.close()
+            except Exception:
+                pass
+        db.close()
 
 
 @admin_bp.route('/admin/cupones/<int:coupon_id>/eliminar', methods=['POST'])

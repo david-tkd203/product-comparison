@@ -97,19 +97,37 @@
               {% endif %}
             </td>
             <td class="py-3.5 px-4 text-xs">
-              {% if c.customer_id %}
-                <div class="flex items-center gap-1.5">
-                  <span class="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
-                  <div>
-                    <div class="font-medium text-slate-800">{{ c.customer_nombre or 'Cliente #' ~ c.customer_id }}</div>
-                    <div class="text-[10px] text-slate-400">{{ c.customer_email }}</div>
+              <div class="space-y-1">
+                {% if c.customer_id %}
+                  <div class="flex items-center gap-1.5">
+                    <span class="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
+                    <div>
+                      <div class="font-medium text-slate-800">{{ c.customer_nombre or 'Cliente #' ~ c.customer_id }}</div>
+                      <div class="text-[10px] text-slate-400">{{ c.customer_email }}</div>
+                    </div>
                   </div>
+                {% else %}
+                  <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-600">
+                    🌐 Masivo / Todos
+                  </span>
+                {% endif %}
+                <div class="flex flex-wrap items-center gap-1">
+                  {% if c.es_privado %}
+                    <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200" title="Oculto de 'Mis Cupones': solo funciona si el cliente conoce e ingresa el código">
+                      🔒 Privado (solo código)
+                    </span>
+                  {% else %}
+                    <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200" title="Visible automáticamente en 'Mis Cupones' del perfil">
+                      👁 Público en perfil
+                    </span>
+                  {% endif %}
+                  {% if c.solo_registrados %}
+                    <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200" title="Solo pueden canjearlo usuarios registrados con sesión iniciada">
+                      👤 Solo registrados
+                    </span>
+                  {% endif %}
                 </div>
-              {% else %}
-                <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-600">
-                  🌐 Masivo / Todos
-                </span>
-              {% endif %}
+              </div>
             </td>
             <td class="py-3.5 px-4 text-xs text-slate-500">
               {% if c.valido_hasta %}
@@ -143,6 +161,20 @@
             </td>
             <td class="py-3.5 px-4 text-right">
               <div class="flex items-center justify-end gap-2">
+                <form method="POST" action="/admin/cupones/{{ c.id }}/visibilidad" class="inline" title="Cambiar visibilidad en 'Mis Cupones' del perfil de clientes">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                  <input type="hidden" name="field" value="es_privado"/>
+                  <button type="submit" class="px-2 py-1 text-xs font-medium rounded border {{ 'text-amber-800 bg-amber-50 hover:bg-amber-100 border-amber-200' if c.es_privado else 'text-slate-600 hover:bg-slate-100 border-slate-200' }}">
+                    {{ 'Hacer público' if c.es_privado else 'Hacer privado' }}
+                  </button>
+                </form>
+                <form method="POST" action="/admin/cupones/{{ c.id }}/visibilidad" class="inline" title="Exigir o no registro / inicio de sesión para usar este cupón">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                  <input type="hidden" name="field" value="solo_registrados"/>
+                  <button type="submit" class="px-2 py-1 text-xs font-medium rounded border {{ 'text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border-indigo-200' if c.solo_registrados else 'text-slate-500 hover:bg-slate-100 border-slate-200' }}">
+                    {{ '✓ Registrados' if c.solo_registrados else 'Solo reg.' }}
+                  </button>
+                </form>
                 <form method="POST" action="/admin/cupones/{{ c.id }}/sync-shopify" class="inline" title="Sincronizar regla con Shopify">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
                   <button type="submit" class="px-2 py-1 text-xs font-medium rounded border border-indigo-200 text-indigo-700 bg-indigo-50 hover:bg-indigo-100 flex items-center gap-1 transition-colors">
@@ -301,6 +333,24 @@
         <label class="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1">Fecha de Vencimiento (Opcional)</label>
         <input type="datetime-local" name="valido_hasta" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-slate-900 focus:outline-none">
         <p class="text-[10px] text-slate-400 mt-0.5">Dejar vacío si el cupón nunca expira.</p>
+      </div>
+
+      <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+        <p class="text-[11px] font-bold uppercase tracking-wider text-slate-700">Visibilidad y Restricciones</p>
+        <label class="flex items-start gap-2.5 cursor-pointer">
+          <input type="checkbox" name="es_privado" value="1" class="mt-0.5 rounded border-slate-300 text-slate-900 focus:ring-slate-900">
+          <span class="text-xs text-slate-700 leading-snug">
+            <strong class="block text-slate-900">Cupón privado / código secreto (ocultar de "Mis Cupones")</strong>
+            <span class="text-[11px] text-slate-500">No aparecerá listado en el perfil de clientes; solo podrán aplicarlo quienes conozcan e ingresen el código (ideal para alianzas, comunidades o influencers).</span>
+          </span>
+        </label>
+        <label class="flex items-start gap-2.5 cursor-pointer">
+          <input type="checkbox" name="solo_registrados" value="1" class="mt-0.5 rounded border-slate-300 text-slate-900 focus:ring-slate-900">
+          <span class="text-xs text-slate-700 leading-snug">
+            <strong class="block text-slate-900">Solo para usuarios registrados</strong>
+            <span class="text-[11px] text-slate-500">Exige tener cuenta e iniciar sesión en Club Siyash para validar y usar el cupón.</span>
+          </span>
+        </label>
       </div>
 
       <div class="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">

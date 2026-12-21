@@ -299,10 +299,14 @@ def cuenta():
     my_redemptions = cur.fetchall()
 
     cur.execute(
-        """SELECT id, codigo, tipo, valor, minimo_compra, limite_usos, usos_actuales, customer_id, valido_desde, valido_hasta, is_active
+        """SELECT id, codigo, tipo, valor, minimo_compra, limite_usos, usos_actuales, customer_id,
+                  valido_desde, valido_hasta, is_active,
+                  COALESCE(es_privado, 0) AS es_privado,
+                  COALESCE(solo_registrados, 0) AS solo_registrados
            FROM coupons
            WHERE (customer_id = %s OR (customer_id IS NULL AND is_active = 1))
              AND is_active = 1
+             AND COALESCE(es_privado, 0) = 0
              AND (valido_hasta IS NULL OR valido_hasta >= NOW())
              AND (valido_desde IS NULL OR valido_desde <= NOW())
              AND (limite_usos IS NULL OR usos_actuales < limite_usos)
