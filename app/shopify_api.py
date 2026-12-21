@@ -615,6 +615,55 @@ def sync_catalog_to_shopify(db=None, limit=100):
     return success_count, error_count, errors
 
 
+def deactivate_shopify_products(shopify_product_ids, db=None):
+    """
+    Cambia a estado 'draft' (borrador) en Shopify una lista de shopify_product_id.
+    Se usa al desactivar productos de la tienda (por ejemplo, perfumes ausentes de una lista Excel).
+    """
+    import time
+
+    unique_ids = []
+    seen = set()
+    for raw_id in (shopify_product_ids or []):
+        pid = str(raw_id or '').strip()
+        if pid and pid not in seen:
+            seen.add(pid)
+            unique_ids.append(pid)
+
+    shop, token = get_shopify_credentials(db)
+    if not token or not unique_ids:
+        return {'ok': True, 'updated': 0, 'skipped': True}
+
+    updated_count = 0
+    error_count = 0
+    total = len(unique_ids)
+
+    for idx, prod_id in enumerate(unique_ids):
+        try:
+            pid_payload = int(prod_id) if str(prod_id).isdigit() else prod_id
+            ok, status, _, err = _shopify_request(
+                shop,
+                token,
+                'PUT',
+                f'products/{prod_id}.json',
+                {'product': {'id': pid_payload, 'status': 'draft'}},
+                timeout=8,
+            )
+            if ok:
+                updated_count += 1
+            else:
+                error_count += 1
+                logger.warning(f"No se pudo pasar a draft producto Shopify {prod_id} (HTTP {status}): {err}")
+        except Exception as e:
+            error_count += 1
+            logger.warning(f"Excepción pasando a draft producto Shopify {prod_id}: {e}")
+
+        if idx + 1 < total:
+            time.sleep(0.25)
+
+    return {'ok': True, 'updated': updated_count, 'errors': error_count}
+
+
 def sync_free_shipping_to_shopify(enable=True, discount_code='ENVIOGRATIS', db=None):
     """
     Sincroniza o actualiza el Envío Gratis en Shopify.

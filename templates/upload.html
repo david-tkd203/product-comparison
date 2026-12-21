@@ -36,6 +36,15 @@
           <p class="text-[10px] text-slate-400 mt-1">Si ya existe esta fecha, se actualizarán los precios de los productos.</p>
         </div>
 
+        <label class="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50/70 border border-amber-200/80 cursor-pointer">
+          <input type="hidden" name="mark_missing_unavailable" value="0"/>
+          <input type="checkbox" name="mark_missing_unavailable" value="1" checked class="mt-0.5 rounded border-amber-400">
+          <span class="text-xs text-slate-700 leading-relaxed">
+            <strong class="text-slate-900">Marcar como no disponibles los perfumes ausentes</strong><br>
+            <span class="text-[11px] text-slate-500">Todo perfume activo en la tienda que no aparezca en este Excel quedará desactivado (stock 0) para evitar ventas sin stock.</span>
+          </span>
+        </label>
+
         <div class="pt-2 flex flex-col gap-2">
           <button type="button" onclick="previewExcel()" id="btnPreview" class="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold uppercase tracking-wider rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer">
             <svg class="w-4 h-4 text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
@@ -81,6 +90,19 @@
           <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
         </svg>
         <p class="text-xs">Analizando columnas y filas del Excel...</p>
+      </div>
+
+      <div id="previewDeactivateWarning" class="hidden mb-4 p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900">
+        <div class="flex items-start gap-2.5">
+          <svg class="w-4 h-4 text-amber-600 mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+          <div class="flex-1 min-w-0">
+            <p id="previewDeactivateSummary" class="font-semibold text-amber-900"></p>
+            <details id="previewDeactivateDetails" class="mt-2">
+              <summary class="cursor-pointer text-[11px] font-semibold text-amber-800 hover:text-amber-950 select-none">Ver muestra de perfumes afectados</summary>
+              <ul id="previewDeactivateList" class="mt-2 space-y-1 text-[11px] text-amber-900 max-h-40 overflow-y-auto pl-4 list-disc"></ul>
+            </details>
+          </div>
+        </div>
       </div>
 
       <div id="previewTableContainer" class="hidden overflow-x-auto max-h-[420px] overflow-y-auto">
@@ -142,10 +164,15 @@ function previewExcel() {
   const errBox = document.getElementById('previewError');
   const errTxt = document.getElementById('previewErrorText');
   const tbody = document.getElementById('previewTbody');
+  const deactBox = document.getElementById('previewDeactivateWarning');
+  const deactSummary = document.getElementById('previewDeactivateSummary');
+  const deactDetails = document.getElementById('previewDeactivateDetails');
+  const deactList = document.getElementById('previewDeactivateList');
 
   empty.classList.add('hidden');
   tableCont.classList.add('hidden');
   errBox.classList.add('hidden');
+  deactBox.classList.add('hidden');
   confirmBtn.classList.add('hidden');
   statusSpan.classList.add('hidden');
   spinner.classList.remove('hidden');
@@ -175,29 +202,95 @@ function previewExcel() {
   })
   .then(res => {
     spinner.classList.add('hidden');
-    countSpan.textContent = `Detectados ${res.total_rows} productos en total (mostrando primeros ${res.sample.length})`;
+    const sampleRows = Array.isArray(res.sample) ? res.sample : [];
+    countSpan.textContent = `Detectados ${res.total_rows} productos en total (mostrando primeros ${sampleRows.length})`;
     statusSpan.classList.remove('hidden');
     confirmBtn.classList.remove('hidden');
 
-    let html = '';
-    res.sample.forEach(row => {
-      html += `
-        <tr class="hover:bg-slate-50 transition-colors">
-          <td class="px-3 py-1.5 font-mono font-semibold text-slate-800 whitespace-nowrap">${row.sku || '—'}</td>
-          <td class="px-3 py-1.5 font-mono text-slate-500 whitespace-nowrap">${row.ean || '<span class="text-slate-300">Vacío</span>'}</td>
-          <td class="px-3 py-1.5 whitespace-nowrap">${row.linea || '—'}</td>
-          <td class="px-3 py-1.5 max-w-[200px] truncate" title="${row.nombre}">${row.nombre || '—'}</td>
-          <td class="px-3 py-1.5 whitespace-nowrap">${row.genero || '—'}</td>
-          <td class="px-3 py-1.5 text-right font-semibold text-slate-900 whitespace-nowrap">$${new Intl.NumberFormat('es-CL').format(row.precio)}</td>
-        </tr>
-      `;
+    const deactCount = Number(res.will_deactivate_count || 0);
+    const deactSample = Array.isArray(res.will_deactivate_sample) ? res.will_deactivate_sample : [];
+    deactList.replaceChildren();
+    if (deactCount > 0) {
+      deactSummary.textContent = `Atención: ${deactCount} perfume(s) actualmente disponibles en la tienda no están en este Excel y pasarán a No disponibles al importar.`;
+      if (deactSample.length > 0) {
+        deactSample.forEach(item => {
+          const li = document.createElement('li');
+          const skuSpan = document.createElement('span');
+          skuSpan.className = 'font-mono font-semibold';
+          skuSpan.textContent = item.sku || '—';
+          li.appendChild(skuSpan);
+          const namePart = item.nombre ? ` — ${item.nombre}` : '';
+          const brandPart = item.linea ? ` (${item.linea})` : '';
+          li.appendChild(document.createTextNode(`${namePart}${brandPart}`));
+          deactList.appendChild(li);
+        });
+        if (deactCount > deactSample.length) {
+          const moreLi = document.createElement('li');
+          moreLi.className = 'italic text-amber-700';
+          moreLi.textContent = `... y ${deactCount - deactSample.length} perfume(s) más.`;
+          deactList.appendChild(moreLi);
+        }
+        deactDetails.classList.remove('hidden');
+      } else {
+        deactDetails.classList.add('hidden');
+      }
+      deactBox.classList.remove('hidden');
+    } else {
+      deactBox.classList.add('hidden');
+    }
+
+    tbody.replaceChildren();
+    const clpFmt = new Intl.NumberFormat('es-CL');
+    sampleRows.forEach(row => {
+      const tr = document.createElement('tr');
+      tr.className = 'hover:bg-slate-50 transition-colors';
+
+      const tdSku = document.createElement('td');
+      tdSku.className = 'px-3 py-1.5 font-mono font-semibold text-slate-800 whitespace-nowrap';
+      tdSku.textContent = row.sku || '—';
+      tr.appendChild(tdSku);
+
+      const tdEan = document.createElement('td');
+      tdEan.className = 'px-3 py-1.5 font-mono text-slate-500 whitespace-nowrap';
+      if (row.ean) {
+        tdEan.textContent = row.ean;
+      } else {
+        const emptySpan = document.createElement('span');
+        emptySpan.className = 'text-slate-300';
+        emptySpan.textContent = 'Vacío';
+        tdEan.appendChild(emptySpan);
+      }
+      tr.appendChild(tdEan);
+
+      const tdLinea = document.createElement('td');
+      tdLinea.className = 'px-3 py-1.5 whitespace-nowrap';
+      tdLinea.textContent = row.linea || '—';
+      tr.appendChild(tdLinea);
+
+      const tdNombre = document.createElement('td');
+      tdNombre.className = 'px-3 py-1.5 max-w-[200px] truncate';
+      tdNombre.title = row.nombre || '';
+      tdNombre.textContent = row.nombre || '—';
+      tr.appendChild(tdNombre);
+
+      const tdGenero = document.createElement('td');
+      tdGenero.className = 'px-3 py-1.5 whitespace-nowrap';
+      tdGenero.textContent = row.genero || '—';
+      tr.appendChild(tdGenero);
+
+      const tdPrecio = document.createElement('td');
+      tdPrecio.className = 'px-3 py-1.5 text-right font-semibold text-slate-900 whitespace-nowrap';
+      tdPrecio.textContent = `$${clpFmt.format(Number(row.precio || 0))}`;
+      tr.appendChild(tdPrecio);
+
+      tbody.appendChild(tr);
     });
 
-    tbody.innerHTML = html;
     tableCont.classList.remove('hidden');
   })
   .catch(err => {
     spinner.classList.add('hidden');
+    deactBox.classList.add('hidden');
     empty.classList.remove('hidden');
     errTxt.textContent = err.message || err;
     errBox.classList.remove('hidden');

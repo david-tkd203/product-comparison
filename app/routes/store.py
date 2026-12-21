@@ -687,6 +687,8 @@ def api_pedido():
         cur = db.cursor(dictionary=True)
         aggregated_items = {}
         for it in items:
+            if not isinstance(it, dict):
+                continue
             sku = str(it.get('sku') or '').strip()
             if not sku:
                 continue
@@ -694,7 +696,8 @@ def api_pedido():
                 qty = min(99, max(1, int(it.get('qty') or 1)))
             except (TypeError, ValueError):
                 qty = 1
-            aggregated_items[sku] = min(99, aggregated_items.get(sku, 0) + qty)
+            sku_key = sku.upper()
+            aggregated_items[sku_key] = min(99, aggregated_items.get(sku_key, 0) + qty)
 
         final_items = []
         errors = []
@@ -888,29 +891,58 @@ def api_checkout_shopify():
     t_row = cur.fetchone()
     token = (t_row['setting_value'] if t_row else None) or os.environ.get('SHOPIFY_ACCESS_TOKEN')
 
-    # Collect variant IDs
-    cart_lines = []
-    missing_skus = []
-    sku_to_qty = {}
-    
+    # Aggregate quantities by case-insensitive SKU first (prevents duplicate cart line bypass)
+    aggregated_items = {}
     for it in items:
+        if not isinstance(it, dict):
+            continue
         sku = str(it.get('sku') or '').strip()
+        if not sku:
+            continue
         try:
             qty = max(1, min(99, int(it.get('qty') or 1)))
         except (TypeError, ValueError):
             qty = 1
-            
-        sku_to_qty[sku] = qty
-        cur.execute("SELECT sku, nombre, stock, shopify_variant_id FROM products WHERE sku = %s", [sku])
+        sku_key = sku.upper()
+        aggregated_items[sku_key] = min(99, aggregated_items.get(sku_key, 0) + qty)
+
+    if not aggregated_items:
+        return jsonify({'ok': False, 'error': 'El carrito está vacío'}), 400
+
+    # Validate active status & stock, and collect variant IDs
+    cart_lines = []
+    missing_skus = []
+    sku_to_qty = {}
+
+    for sku_key, qty in aggregated_items.items():
+        cur.execute(
+            "SELECT sku, nombre, stock, is_active, shopify_variant_id FROM products WHERE sku = %s",
+            [sku_key]
+        )
         p = cur.fetchone()
         if not p:
-            continue
-            
+            return jsonify({
+                'ok': False,
+                'error': f"'{sku_key}' ya no está disponible actualmente. Actualiza tu selección para continuar."
+            }), 409
+
+        canonical_sku = str(p.get('sku') or sku_key).strip()
+        sku_to_qty[canonical_sku] = qty
+        is_active_val = int(p.get('is_active') or 0)
+        stock_val = int(p.get('stock') or 0)
+        if is_active_val != 1 or stock_val < qty:
+            prod_name = p.get('nombre') or canonical_sku
+            if is_active_val != 1 or stock_val <= 0:
+                msg = f"'{prod_name}' ya no está disponible actualmente. Actualiza tu selección para continuar."
+            else:
+                msg = f"'{prod_name}' no cuenta con suficiente stock ({stock_val} disponible(s)). Actualiza tu selección para continuar."
+            return jsonify({'ok': False, 'error': msg}), 409
+
         variant_id = p.get('shopify_variant_id')
         if variant_id:
             cart_lines.append(f"{variant_id}:{qty}")
         else:
-            missing_skus.append(sku)
+            missing_skus.append(canonical_sku)
 
     # 1. If any SKUs are missing variant_id, query Shopify's public products.json (works without token!)
     if missing_skus:

@@ -117,9 +117,14 @@
           <button onclick="addThisToCart()" class="flex-1 py-3.5 bg-brand-black text-brand-white text-xs font-semibold tracking-widest2 uppercase hover:bg-brand-800 transition-all duration-300 hover:scale-[1.02] shadow-[0_4px_14px_0_rgba(0,0,0,0.25)] hover:shadow-[0_6px_20px_rgba(0,0,0,0.23)]">Agregar a la selección</button>
         </div>
         {% else %}
-        <div class="py-4 bg-brand-50 border border-brand-200 text-center">
+        <div class="py-4 px-4 bg-brand-50 border border-brand-200 text-center">
+          {% if not p.get('is_active', 1) %}
+          <span class="text-xs font-semibold tracking-widest2 uppercase text-brand-800">No disponible actualmente</span>
+          <p class="text-[11px] text-brand-500 mt-1">Este perfume no se encuentra disponible en este momento. Consulta por alternativas en <a href="https://wa.me/56966677525" target="_blank" rel="noopener noreferrer" class="underline text-brand-black hover:text-brand-600 transition-colors">WhatsApp</a>.</p>
+          {% else %}
           <span class="text-xs font-semibold tracking-widest2 uppercase text-brand-800">Agotado temporalmente</span>
           <p class="text-[11px] text-brand-500 mt-1">Próximamente disponible o <a href="https://wa.me/56966677525" target="_blank" rel="noopener noreferrer" class="underline text-brand-black hover:text-brand-600 transition-colors">consulta por WhatsApp</a></p>
+          {% endif %}
         </div>
         {% endif %}
         <div class="grid grid-cols-2 gap-2 mt-4 pt-4 border-t border-brand-100">

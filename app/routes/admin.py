@@ -1,8 +1,9 @@
 import json
 import os
+import threading
 import uuid
 from datetime import datetime
-from flask import Blueprint, render_template, request, jsonify, flash, redirect, url_for, make_response, session
+from flask import Blueprint, current_app, render_template, request, jsonify, flash, redirect, url_for, make_response, session
 from ..db import get_db, rebuild_storefront_cache, set_setting
 from ..utils import require_login, _norm_genero, parse_excel, AROMA_FAMILIES, _classify_family
 from .. import csrf
@@ -145,6 +146,9 @@ def upload():
             flash(f'Error al leer el Excel: {e}', 'error')
             return render_template('upload.html', today_date=today_str)
 
+        mark_missing_vals = request.form.getlist('mark_missing_unavailable')
+        mark_missing_unavailable = ('1' in mark_missing_vals) if mark_missing_vals else True
+
         db = get_db()
         cur = db.cursor(dictionary=True)
         try:
@@ -153,10 +157,15 @@ def upload():
             existing_import = cur.fetchone()
 
             count = 0
+            uploaded_skus_lower = set()
             for _, row in data.iterrows():
+                sku_val = str(row['sku']).strip()[:50]
+                if not sku_val or sku_val.lower() == 'nan':
+                    continue
+                uploaded_skus_lower.add(sku_val.lower())
+
                 fams = _classify_family({'salida': [str(row.get('nombre', ''))]})
                 aroma = fams[0] if fams else None
-                sku_val = str(row['sku']).strip()[:50]
                 nombre_val = str(row['nombre']).strip()
                 linea_val = str(row.get('linea', '')).strip()[:100]
                 ean_val = str(row.get('ean', '')).strip()[:50]
@@ -179,14 +188,46 @@ def upload():
                 if count % 500 == 0:
                     db.commit()
 
+            deactivated_count = 0
+            shopify_ids_to_draft = []
+            if mark_missing_unavailable and len(uploaded_skus_lower) > 0:
+                cur.execute(
+                    'SELECT sku, nombre, shopify_product_id '
+                    'FROM products WHERE is_active = 1 OR COALESCE(stock, 0) > 0'
+                )
+                current_available = cur.fetchall() or []
+                missing_rows = [
+                    r for r in current_available
+                    if str(r.get('sku') or '').strip().lower() not in uploaded_skus_lower
+                ]
+                if missing_rows:
+                    missing_skus = [r['sku'] for r in missing_rows]
+                    for i in range(0, len(missing_skus), 500):
+                        chunk = missing_skus[i:i + 500]
+                        ph = ', '.join(['%s'] * len(chunk))
+                        cur.execute(
+                            f'UPDATE products SET is_active = 0, stock = 0 WHERE sku IN ({ph})',
+                            chunk
+                        )
+                    deactivated_count = len(missing_rows)
+                    shopify_ids_to_draft = [
+                        str(r['shopify_product_id']).strip()
+                        for r in missing_rows
+                        if r.get('shopify_product_id') and str(r['shopify_product_id']).strip()
+                    ]
+
+            deact_msg = (
+                f' Se marcaron {deactivated_count} perfume(s) como no disponibles por no figurar en el Excel.'
+                if deactivated_count > 0 else ''
+            )
             if existing_import:
                 cur.execute('UPDATE imports SET filename = %s, product_count = %s WHERE id = %s',
                             [file.filename, count, existing_import['id']])
-                flash(f'Actualizada lista con fecha {import_date}: {count} productos procesados.', 'success')
+                flash(f'Actualizada lista con fecha {import_date}: {count} productos procesados.{deact_msg}', 'success')
             else:
                 cur.execute('INSERT INTO imports (filename, import_date, product_count) VALUES (%s, %s, %s)',
                             [file.filename, import_date, count])
-                flash(f'Importados exitosamente {count} productos con fecha {import_date}.', 'success')
+                flash(f'Importados exitosamente {count} productos con fecha {import_date}.{deact_msg}', 'success')
             
             db.commit()
             
@@ -196,11 +237,62 @@ def upload():
             except Exception as cache_err:
                 print(f"Warning: rebuild_storefront_cache failed: {cache_err}")
 
+            try:
+                from .store import clear_store_cache
+                clear_store_cache()
+            except Exception as store_cache_err:
+                print(f"Warning: clear_store_cache failed: {store_cache_err}")
+
+            try:
+                from ..audit import log_event
+                log_event(
+                    category='admin',
+                    severity='info',
+                    action='admin.upload_excel',
+                    target=f'import:{import_date}',
+                    details=f'Archivo {file.filename}: {count} importados, {deactivated_count} marcados como no disponibles',
+                )
+            except Exception as audit_err:
+                print(f"Warning: audit log_event failed on upload: {audit_err}")
+
+            if shopify_ids_to_draft:
+                try:
+                    app_obj = current_app._get_current_object()
+
+                    def _draft_missing_shopify_async(flask_app, prod_ids):
+                        try:
+                            with flask_app.app_context():
+                                from ..shopify_api import deactivate_shopify_products
+                                bg_db = None
+                                try:
+                                    bg_db = get_db()
+                                except Exception:
+                                    bg_db = None
+                                deactivate_shopify_products(prod_ids, db=bg_db)
+                        except Exception as sh_err:
+                            print(f"Warning: deactivate_shopify_products failed: {sh_err}")
+
+                    t = threading.Thread(
+                        target=_draft_missing_shopify_async,
+                        args=(app_obj, list(shopify_ids_to_draft)),
+                        daemon=True,
+                    )
+                    t.start()
+                except Exception as thread_err:
+                    print(f"Warning: failed spawning Shopify draft thread: {thread_err}")
+
         except Exception as e:
             db.rollback()
             flash(f'Error al guardar en base de datos: {e}', 'error')
         finally:
-            cur.close()
+            try:
+                cur.close()
+            except Exception:
+                pass
+            try:
+                db.close()
+            except Exception:
+                pass
             if os.path.exists(filepath):
                 try: os.remove(filepath)
                 except Exception: pass
@@ -245,10 +337,58 @@ def upload_preview():
 
         total_rows = int(len(data))
 
+        uploaded_skus_lower = {
+            str(s).strip()[:50].lower()
+            for s in data['sku']
+            if str(s or '').strip() and str(s or '').strip().lower() != 'nan'
+        }
+        will_deactivate_count = 0
+        will_deactivate_sample = []
+        if uploaded_skus_lower:
+            db = None
+            cur = None
+            try:
+                db = get_db()
+                cur = db.cursor(dictionary=True)
+                cur.execute(
+                    'SELECT sku, nombre, linea, stock, is_active '
+                    'FROM products WHERE is_active = 1 OR COALESCE(stock, 0) > 0'
+                )
+                active_rows = cur.fetchall() or []
+                missing_active = [
+                    r for r in active_rows
+                    if str(r.get('sku') or '').strip().lower() not in uploaded_skus_lower
+                ]
+                will_deactivate_count = len(missing_active)
+                will_deactivate_sample = [
+                    {
+                        'sku': r['sku'],
+                        'nombre': r['nombre'],
+                        'linea': r.get('linea') or ''
+                    }
+                    for r in missing_active[:15]
+                ]
+            except Exception:
+                will_deactivate_count = 0
+                will_deactivate_sample = []
+            finally:
+                if cur is not None:
+                    try:
+                        cur.close()
+                    except Exception:
+                        pass
+                if db is not None:
+                    try:
+                        db.close()
+                    except Exception:
+                        pass
+
         return jsonify({
             'ok': True,
             'total_rows': total_rows,
-            'sample': sample
+            'sample': sample,
+            'will_deactivate_count': will_deactivate_count,
+            'will_deactivate_sample': will_deactivate_sample,
         })
     except Exception as e:
         return jsonify({'ok': False, 'error': str(e)}), 400
