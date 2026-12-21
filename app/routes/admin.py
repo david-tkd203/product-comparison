@@ -3192,6 +3192,41 @@ def _extract_comunicado_payload():
     }
 
 
+def _fetch_active_coupons(cur):
+    """Return active, non-expired, non-exhausted coupons for admin marketing/comunicados studios."""
+    try:
+        cur.execute('''
+            SELECT id, codigo, tipo, valor, minimo_compra, limite_usos, usos_actuales,
+                   valido_hasta,
+                   COALESCE(es_privado, 0) AS es_privado,
+                   COALESCE(solo_registrados, 0) AS solo_registrados
+            FROM coupons
+            WHERE is_active = 1
+              AND (valido_hasta IS NULL OR valido_hasta >= NOW())
+              AND (limite_usos IS NULL OR usos_actuales < limite_usos)
+            ORDER BY created_at DESC
+        ''')
+        rows = cur.fetchall() or []
+    except Exception:
+        return []
+
+    out = []
+    for r in rows:
+        vh = r.get('valido_hasta')
+        vh_fmt = vh.strftime('%d/%m/%Y') if hasattr(vh, 'strftime') else (str(vh)[:10] if vh else '')
+        out.append({
+            'id': int(r['id']),
+            'codigo': str(r.get('codigo') or '').strip().upper(),
+            'tipo': str(r.get('tipo') or 'porcentaje').strip().lower(),
+            'valor': int(r.get('valor') or 0),
+            'minimo_compra': int(r.get('minimo_compra') or 0),
+            'es_privado': int(r.get('es_privado') or 0),
+            'solo_registrados': int(r.get('solo_registrados') or 0),
+            'valido_hasta_fmt': vh_fmt,
+        })
+    return out
+
+
 @admin_bp.route('/admin/comunicados', methods=['GET'])
 @require_login
 def admin_comunicados():
@@ -3218,6 +3253,7 @@ def admin_comunicados():
         cur.execute("SELECT * FROM announcements ORDER BY created_at DESC LIMIT 20")
         announcements = cur.fetchall()
 
+        coupons = _fetch_active_coupons(cur)
         smtp_status = get_smtp_status(db=db)
     finally:
         if cur is not None:
@@ -3233,6 +3269,7 @@ def admin_comunicados():
         total_club=total_club,
         total_compradores=total_compradores,
         announcements=announcements,
+        coupons=coupons,
         smtp_status=smtp_status,
     )
 
@@ -3528,14 +3565,37 @@ def admin_comunicados_enviar():
 # MARKETING & INSTAGRAM SOCIAL STUDIO
 # ============================================================================
 
-def _generate_instagram_caption(p, handle="siyash.cl"):
-    """Genera la descripción profesional para Instagram con emojis y pirámide olfativa."""
+def _fmt_clp(val):
+    try:
+        n = int(round(float(val or 0)))
+    except (TypeError, ValueError):
+        n = 0
+    return f"${n:,}".replace(',', '.')
+
+
+def _apply_coupon_discount(price, coupon):
+    if not coupon or not price or price <= 0:
+        return price, 0
+    tipo = (coupon.get('tipo') or '').lower()
+    valor = int(coupon.get('valor') or 0)
+    if tipo == 'porcentaje' and valor > 0:
+        disc = int(round(price * (valor / 100.0)))
+    elif tipo == 'monto_fijo' and valor > 0:
+        disc = min(price, valor)
+    else:
+        disc = 0
+    disc = max(0, min(price, disc))
+    return max(0, price - disc), disc
+
+
+def _generate_instagram_caption(p, handle="siyash.cl", compare_price=False, old_price=None, current_price=None, coupon=None):
+    """Genera la descripción profesional para Instagram con pirámide olfativa, comparativa de precio y cupón."""
     nombre = p.get('nombre') or 'Fragancia Exclusiva'
     linea = p.get('linea') or 'Siyash Perfumería'
     formato = p.get('formato') or '100 ml'
     genero = (p.get('genero') or '').strip().lower()
-    precio = p.get('precio_venta') or 0
-    precio_fmt = f"${precio:,.0f}".replace(',', '.') if precio else 'Consultar precio'
+    precio_actual = int(current_price) if (current_price and int(current_price) > 0) else int(p.get('precio_venta') or 0)
+    precio_sin_desc = int(old_price or p.get('precio_original') or 0)
 
     # Parsing notas olfativas
     aromas_raw = p.get('aromas')
@@ -3565,6 +3625,30 @@ def _generate_instagram_caption(p, handle="siyash.cl"):
 
     handle_clean = handle.replace('@', '').strip() or 'siyash.cl'
 
+    price_lines = []
+    has_compare = bool(compare_price and precio_sin_desc > precio_actual > 0)
+    if has_compare:
+        ahorro = precio_sin_desc - precio_actual
+        pct_off = int(round((ahorro / precio_sin_desc) * 100))
+        price_lines.append(f"🏷️ Antes: {_fmt_clp(precio_sin_desc)} → Ahora: {_fmt_clp(precio_actual)} (-{pct_off}%)")
+    elif precio_actual > 0:
+        price_lines.append(f"💰 Precio: {_fmt_clp(precio_actual)}")
+    else:
+        price_lines.append("💰 Precio: Consultar precio")
+
+    if coupon and coupon.get('codigo'):
+        c_code = coupon['codigo']
+        c_label = f"{coupon['valor']}% OFF" if coupon.get('tipo') == 'porcentaje' else f"{_fmt_clp(coupon.get('valor'))} OFF"
+        final_with_coupon, disc_amt = _apply_coupon_discount(precio_actual, coupon)
+        if precio_actual > 0 and disc_amt > 0:
+            price_lines.append(f"🎟️ Con código {c_code} ({c_label}): {_fmt_clp(final_with_coupon)}")
+        else:
+            price_lines.append(f"🎟️ Código de descuento: {c_code} ({c_label})")
+        if coupon.get('minimo_compra') and int(coupon['minimo_compra']) > 0:
+            price_lines.append(f"   (Válido en compras desde {_fmt_clp(coupon['minimo_compra'])})")
+
+    price_block = "\n".join(price_lines)
+
     caption = (
         f"Una fragancia {genero_adj} envolvente, magnética y sofisticada que destaca en cualquier ocasión. "
         f"✨ Elegante, memorable y perfecta para quienes buscan proyectar carácter y dejar huella.\n\n"
@@ -3572,7 +3656,7 @@ def _generate_instagram_caption(p, handle="siyash.cl"):
         f"💜 Notas de corazón: {corazon_txt}.\n"
         f"🌰 Notas de fondo: {fondo_txt}.\n\n"
         f"✨ Familia olfativa {fam}: una composición de alta fijación y proyección impecable.\n\n"
-        f"💰 Precio: {precio_fmt}\n"
+        f"{price_block}\n"
         f"🧴 Formato: {formato}\n"
         f"📦 Envíos rápidos a todo Chile 🇨🇱\n"
         f"🔒 100% Original Garantizado\n\n"
@@ -3582,23 +3666,64 @@ def _generate_instagram_caption(p, handle="siyash.cl"):
     return caption
 
 
+def _prepare_marketing_product_dict(p, prefer_navidad=False):
+    from .store import _apply_product_promo
+    item = dict(p)
+    base_price = int(item.get('precio_venta') or 0)
+    _apply_product_promo(item, prefer_navidad=prefer_navidad)
+    precio_actual = int(item.get('precio_venta') or base_price)
+    precio_original = int(item.get('precio_original') or base_price)
+    retail_ref = int(item.get('precio_retail_ref') or 0)
+    if retail_ref <= precio_actual:
+        retail_ref = 0
+    item['precio_venta'] = precio_actual
+    item['precio_original'] = precio_original
+    item['precio_base'] = base_price
+    item['precio_retail_ref'] = retail_ref
+    item['promo_pct'] = int(item.get('promo_pct') or 0)
+    item['promo_type'] = item.get('promo_type') or ''
+    return item
+
+
 @admin_bp.route('/admin/marketing', methods=['GET'])
 @require_login
 def admin_marketing():
     """Estudio de Marketing y Generador de Piezas para Instagram (Post & Stories)."""
+    from .store import _is_navidad_mode_active
+    prefer_navidad = _is_navidad_mode_active()
     db = get_db()
-    cur = db.cursor(dictionary=True)
-    
-    cur.execute('''
-        SELECT p.sku, p.nombre, p.linea, p.genero, p.formato, p.precio_venta, 
-               p.imagen, p.aromas, p.aroma_family, p.stock, COALESCE(p.popularity_score, 0) AS popularity_score
-        FROM products p
-        WHERE p.is_active = 1 AND p.stock > 0
-        ORDER BY (p.imagen IS NOT NULL AND p.imagen != '') DESC, p.popularity_score DESC, p.nombre ASC
-        LIMIT 200
-    ''')
-    products = cur.fetchall()
-    db.close()
+    cur = None
+    try:
+        cur = db.cursor(dictionary=True)
+        cur.execute('''
+            SELECT p.sku, p.nombre, p.linea, p.genero, p.formato, p.precio_venta,
+                   p.imagen, p.aromas, p.aroma_family, p.stock,
+                   COALESCE(p.popularity_score, 0) AS popularity_score,
+                   COALESCE(p.en_cyber, 0) AS en_cyber,
+                   COALESCE(p.descuento_cyber_pct, 0) AS descuento_cyber_pct,
+                   COALESCE(p.en_navidad, 0) AS en_navidad,
+                   COALESCE(p.descuento_navidad_pct, 0) AS descuento_navidad_pct,
+                   COALESCE(NULLIF(cp.precio_retail, 0), NULLIF(mp.precio_retail, 0), NULLIF(sp.precio_retail, 0), 0) AS precio_retail_ref
+            FROM products p
+            LEFT JOIN cosmetic_products cp ON cp.sku = p.sku
+            LEFT JOIN multimarca_matches mmk ON mmk.sku_wholesale = p.sku
+            LEFT JOIN multimarca_products mp ON mp.sku = mmk.sku_mm
+            LEFT JOIN silk_matches smk ON smk.sku_wholesale = p.sku
+            LEFT JOIN silk_products sp ON sp.sku = smk.sku_silk
+            WHERE p.is_active = 1 AND p.stock > 0
+            ORDER BY (p.imagen IS NOT NULL AND p.imagen != '') DESC, p.popularity_score DESC, p.nombre ASC
+            LIMIT 200
+        ''')
+        raw_products = cur.fetchall() or []
+        products = [_prepare_marketing_product_dict(p, prefer_navidad=prefer_navidad) for p in raw_products]
+        coupons = _fetch_active_coupons(cur)
+    finally:
+        if cur is not None:
+            try:
+                cur.close()
+            except Exception:
+                pass
+        db.close()
 
     # Preseleccionar el primer producto con foto para inicializar el estudio
     first_product = next((p for p in products if p.get('imagen')), (products[0] if products else None))
@@ -3608,7 +3733,8 @@ def admin_marketing():
         'admin_marketing.html',
         products=products,
         first_product=first_product,
-        initial_caption=initial_caption
+        coupons=coupons,
+        initial_caption=initial_caption,
     )
 
 
@@ -3616,23 +3742,66 @@ def admin_marketing():
 @require_login
 def api_marketing_product(sku):
     """Devuelve los datos completos del perfume y genera su copy dinámico."""
-    db = get_db()
-    cur = db.cursor(dictionary=True)
-    cur.execute('''
-        SELECT p.sku, p.nombre, p.linea, p.genero, p.formato, p.precio_venta, 
-               p.imagen, p.aromas, p.aroma_family, p.stock
-        FROM products p
-        WHERE p.sku = %s
-        LIMIT 1
-    ''', [sku])
-    product = cur.fetchone()
-    db.close()
+    from .store import _is_navidad_mode_active
+    prefer_navidad = _is_navidad_mode_active()
+    coupon_code = (request.args.get('coupon') or '').strip().upper()
+    compare_price = request.args.get('compare') == '1'
+    try:
+        old_price_param = int(request.args.get('old_price') or 0)
+    except (TypeError, ValueError):
+        old_price_param = 0
+    try:
+        current_price_param = int(request.args.get('current_price') or 0)
+    except (TypeError, ValueError):
+        current_price_param = 0
 
-    if not product:
+    db = get_db()
+    cur = None
+    try:
+        cur = db.cursor(dictionary=True)
+        cur.execute('''
+            SELECT p.sku, p.nombre, p.linea, p.genero, p.formato, p.precio_venta,
+                   p.imagen, p.aromas, p.aroma_family, p.stock,
+                   COALESCE(p.en_cyber, 0) AS en_cyber,
+                   COALESCE(p.descuento_cyber_pct, 0) AS descuento_cyber_pct,
+                   COALESCE(p.en_navidad, 0) AS en_navidad,
+                   COALESCE(p.descuento_navidad_pct, 0) AS descuento_navidad_pct,
+                   COALESCE(NULLIF(cp.precio_retail, 0), NULLIF(mp.precio_retail, 0), NULLIF(sp.precio_retail, 0), 0) AS precio_retail_ref
+            FROM products p
+            LEFT JOIN cosmetic_products cp ON cp.sku = p.sku
+            LEFT JOIN multimarca_matches mmk ON mmk.sku_wholesale = p.sku
+            LEFT JOIN multimarca_products mp ON mp.sku = mmk.sku_mm
+            LEFT JOIN silk_matches smk ON smk.sku_wholesale = p.sku
+            LEFT JOIN silk_products sp ON sp.sku = smk.sku_silk
+            WHERE p.sku = %s
+            LIMIT 1
+        ''', [sku])
+        raw_product = cur.fetchone()
+        coupon_obj = None
+        if coupon_code:
+            active_coupons = _fetch_active_coupons(cur)
+            coupon_obj = next((c for c in active_coupons if c['codigo'] == coupon_code), None)
+    finally:
+        if cur is not None:
+            try:
+                cur.close()
+            except Exception:
+                pass
+        db.close()
+
+    if not raw_product:
         return jsonify({'ok': False, 'error': 'Producto no encontrado'}), 404
 
+    product = _prepare_marketing_product_dict(raw_product, prefer_navidad=prefer_navidad)
     handle = request.args.get('handle', 'siyash.cl')
-    caption = _generate_instagram_caption(product, handle=handle)
+    caption = _generate_instagram_caption(
+        product,
+        handle=handle,
+        compare_price=compare_price,
+        old_price=old_price_param or None,
+        current_price=(current_price_param if (compare_price and current_price_param > 0) else None),
+        coupon=coupon_obj,
+    )
 
     # Parsing notas para retorno estructurado
     notas = {'salida': [], 'corazon': [], 'fondo': []}
@@ -3658,12 +3827,17 @@ def api_marketing_product(sku):
             'genero': product['genero'],
             'formato': product['formato'] or '100 ml',
             'precio_venta': product['precio_venta'],
-            'precio_fmt': f"${product['precio_venta']:,.0f}".replace(',', '.') if product['precio_venta'] else '$0',
+            'precio_original': product['precio_original'],
+            'precio_base': product['precio_base'],
+            'precio_retail_ref': product['precio_retail_ref'],
+            'promo_pct': product['promo_pct'],
+            'promo_type': product['promo_type'],
+            'precio_fmt': _fmt_clp(product['precio_venta']) if product['precio_venta'] else '$0',
             'imagen': product['imagen'],
             'aroma_family': product['aroma_family'] or 'Oriental',
-            'notas': notas
+            'notas': notas,
         },
-        'caption': caption
+        'caption': caption,
     })
 
 

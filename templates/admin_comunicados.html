@@ -3,10 +3,11 @@
 {% block title %}Comunicados & Redes Sociales · Siyash Admin{% endblock %}
 
 {% block content %}
-<!-- Google Fonts Editorial Siyash (Cormorant Garamond + Jost) -->
+<!-- Google Fonts Editorial Siyash (Alta Perfumería & Editorial) -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400;1,500&family=Jost:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400;0,6..96,500;0,6..96,600;1,6..96,400&family=Cinzel:wght@400;500;600;700&family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400;1,500&family=Jost:wght@300;400;500;600&family=Montserrat:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
+<script src="/static/js/siyash_editorial_studio.js"></script>
 
 <div class="max-w-7xl mx-auto px-4 sm:px-6 py-8">
   <!-- Header & Audiencia KPIs -->
@@ -254,32 +255,79 @@
       </div>
 
       <!-- Studio Customization Controls Bar -->
-      <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200 mb-6">
-        <div class="flex flex-wrap items-center gap-3">
-          <!-- Visual Theme -->
-          <div class="flex items-center gap-2">
-            <span class="text-[10px] uppercase tracking-wider font-semibold text-slate-500">Edición:</span>
-            <select id="studio_theme" class="text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-slate-900" onchange="renderStudio()">
-              <option value="noir" selected>Siyash Noir (Monocromo Signature)</option>
-              <option value="ivory">Atelier Blanc (Papel Editorial Marfil)</option>
-              <option value="champagne">Obsidian &amp; Champagne (Cálido Sutil)</option>
-              <option value="stone">Gris Galería (Minimalismo Francés)</option>
+      <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 mb-5 space-y-3">
+        <!-- Fila 1: Diseño, Paleta, Tipografía, Marco -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div>
+            <label class="block text-[9px] uppercase tracking-wider font-semibold text-slate-500 mb-1">Diseño</label>
+            <select id="studio_layout" class="w-full text-xs bg-white border border-slate-200 rounded-lg px-2 py-1.5 text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-slate-900" onchange="renderStudio()">
+              <option value="editorial" selected>Atelier Clásico</option>
+              <option value="vogue_split">Portada Editorial</option>
+              <option value="monogram">Maison Monograma</option>
+              <option value="dossier">Boletín Hairline</option>
+              <option value="arch">Galería Arco</option>
             </select>
           </div>
-
-          <!-- Frame / Composition -->
-          <div class="flex items-center gap-2">
-            <span class="text-[10px] uppercase tracking-wider font-semibold text-slate-500">Marco:</span>
-            <select id="studio_frame" class="text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-slate-900" onchange="renderStudio()">
-              <option value="hairline" selected>Filete Editorial Fino</option>
-              <option value="double">Doble Filete de Galería</option>
-              <option value="open">Lienzo Abierto (Sin Marco)</option>
+          <div>
+            <label class="block text-[9px] uppercase tracking-wider font-semibold text-slate-500 mb-1">Paleta Siyash</label>
+            <select id="studio_theme" class="w-full text-xs bg-white border border-slate-200 rounded-lg px-2 py-1.5 text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-slate-900" onchange="renderStudio()">
+              <option value="noir" selected>Siyash Noir</option>
+              <option value="ivory">Atelier Blanc</option>
+              <option value="marfil">Papel Marfil</option>
+              <option value="stone">Gris Galería</option>
+              <option value="champagne">Obsidian Champagne</option>
+              <option value="burgundy">Terciopelo Burdeos</option>
+              <option value="emerald">Esmeralda Botánica</option>
+              <option value="midnight">Medianoche Índigo</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[9px] uppercase tracking-wider font-semibold text-slate-500 mb-1">Tipografía</label>
+            <select id="studio_typo" class="w-full text-xs bg-white border border-slate-200 rounded-lg px-2 py-1.5 text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-slate-900" onchange="renderStudio()">
+              <option value="signature" selected>Siyash Signature</option>
+              <option value="didone">Alta Moda Didone</option>
+              <option value="paris">Maison Parisina</option>
+              <option value="imperial">Grabado Imperial</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[9px] uppercase tracking-wider font-semibold text-slate-500 mb-1">Marco</label>
+            <select id="studio_frame" class="w-full text-xs bg-white border border-slate-200 rounded-lg px-2 py-1.5 text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-slate-900" onchange="renderStudio()">
+              <option value="hairline" selected>Filete Fino</option>
+              <option value="double">Doble Filete</option>
+              <option value="museum">Galería Museo</option>
+              <option value="open">Sin Marco</option>
             </select>
           </div>
         </div>
 
-        <!-- Resolution & Download Action -->
-        <div class="flex items-center gap-2">
+        <!-- Fila 2: Comparativa de Precio & Cupón en la Imagen (Juntas o Separadas) -->
+        <div class="pt-2.5 border-t border-slate-200/80 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+          <div class="sm:col-span-6 space-y-1.5">
+            <label class="inline-flex items-center gap-2 cursor-pointer text-[11px] font-semibold text-slate-800">
+              <input type="checkbox" id="com_enable_compare" onchange="toggleComPriceFields()" class="rounded border-slate-300 text-slate-900 focus:ring-slate-900">
+              <span>Sumar comparativa de precio en imagen</span>
+            </label>
+            <div id="com_price_inputs" class="hidden grid grid-cols-2 gap-1.5">
+              <input type="number" id="com_old_price" min="0" step="10" placeholder="Sin desc. (ej: 49990)" oninput="renderStudio()" class="w-full text-xs bg-white border border-slate-200 rounded-lg px-2 py-1.5 font-mono text-slate-700 focus:outline-none focus:ring-1 focus:ring-slate-900">
+              <input type="number" id="com_current_price" min="0" step="10" placeholder="Actual (ej: 39990)" oninput="renderStudio()" class="w-full text-xs bg-white border border-slate-200 rounded-lg px-2 py-1.5 font-mono text-slate-900 font-semibold focus:outline-none focus:ring-1 focus:ring-slate-900">
+            </div>
+          </div>
+          <div class="sm:col-span-6">
+            <label class="block text-[9px] uppercase tracking-wider font-semibold text-slate-500 mb-1">Cupón en imagen (opcional)</label>
+            <select id="com_selected_coupon" onchange="renderStudio()" class="w-full text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-slate-900">
+              <option value="">Sin código de cupón</option>
+              {% for c in (coupons if coupons is defined else []) %}
+              <option value="{{ c.codigo }}">
+                {{ c.codigo }} — {% if c.tipo == 'porcentaje' %}{{ c.valor }}% OFF{% else %}-${{ "{:,}".format(c.valor).replace(',', '.') }}{% endif %}{% if c.es_privado %} (Privado){% endif %}
+              </option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+
+        <!-- Fila 3: Resolución y Descarga -->
+        <div class="pt-2 border-t border-slate-200/80 flex items-center justify-between gap-2">
           <span id="studio_res_badge" class="text-[10px] font-mono text-slate-500 bg-white px-2 py-1 rounded border border-slate-200">1080 × 1080</span>
           <button type="button" onclick="downloadSocialImage()" class="px-3.5 py-1.5 bg-slate-900 hover:bg-black text-white text-xs font-semibold rounded-lg shadow-sm transition-colors flex items-center gap-1.5">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
@@ -384,8 +432,10 @@
   </div>
 </div>
 
-<!-- Script del Social Media Canvas Studio (Editorial Haute Parfumerie) -->
+<!-- Script del Social Media Canvas Studio (Editorial Haute Parfumerie Siyash) -->
 <script>
+const SE = window.SiyashEditorial;
+const availableCoupons = {{ (coupons if coupons is defined else [])|tojson }};
 let currentFormat = 'post'; // 'post' (1080x1080) or 'story' (1080x1920)
 const canvas = document.getElementById('socialCanvas');
 const ctx = canvas.getContext('2d');
@@ -400,6 +450,21 @@ const siyashLogoDark = new Image();
 siyashLogoDark.crossOrigin = 'anonymous';
 siyashLogoDark.src = '/static/img/LogoSiyash-01-t.png';
 siyashLogoDark.onload = () => { renderStudio(); };
+
+function toggleComPriceFields() {
+  const checked = document.getElementById('com_enable_compare').checked;
+  document.getElementById('com_price_inputs').classList.toggle('hidden', !checked);
+  renderStudio();
+}
+
+function getComCommercialState() {
+  const compareActive = document.getElementById('com_enable_compare') ? document.getElementById('com_enable_compare').checked : false;
+  const oldPrice = compareActive ? (parseInt(document.getElementById('com_old_price').value || '0', 10) || 0) : 0;
+  const currentPrice = compareActive ? (parseInt(document.getElementById('com_current_price').value || '0', 10) || 0) : 0;
+  const code = (document.getElementById('com_selected_coupon') ? document.getElementById('com_selected_coupon').value : '').trim().toUpperCase();
+  const coupon = code ? (availableCoupons.find(c => (c.codigo || '').toUpperCase() === code) || null) : null;
+  return { compareActive, oldPrice, currentPrice, coupon };
+}
 
 function setStudioFormat(fmt) {
   currentFormat = fmt;
@@ -419,83 +484,19 @@ function setStudioFormat(fmt) {
   renderStudio();
 }
 
-// Helper tipográfico para tracking real y consistente en todos los navegadores
-function measureTrackedWidth(context, text, tracking) {
-  if (!text) return 0;
-  const chars = Array.from(text);
-  let total = 0;
-  for (let i = 0; i < chars.length; i++) {
-    total += context.measureText(chars[i]).width;
-    if (i < chars.length - 1) total += tracking;
+function drawComLogo(ctx, anchorX, centerY, logoH, p, typo, align) {
+  const activeLogo = p.isLight ? siyashLogoDark : siyashLogoWhite;
+  if (activeLogo.complete && activeLogo.naturalWidth > 0) {
+    const logoW = (activeLogo.naturalWidth / activeLogo.naturalHeight) * logoH;
+    let dx = anchorX - logoW / 2;
+    if (align === 'left') dx = anchorX;
+    else if (align === 'right') dx = anchorX - logoW;
+    ctx.drawImage(activeLogo, dx, centerY - logoH / 2, logoW, logoH);
+  } else {
+    ctx.fillStyle = p.title;
+    ctx.font = `400 ${Math.round(logoH * 0.62)}px ${typo.display}`;
+    SE.drawTrackedTextAligned(ctx, 'SIYASH', anchorX, centerY + 10, 12, align || 'center');
   }
-  return total;
-}
-
-function drawTrackedText(context, text, centerX, y, tracking) {
-  if (!text) return 0;
-  const chars = Array.from(text);
-  const totalWidth = measureTrackedWidth(context, text, tracking);
-  let x = centerX - totalWidth / 2;
-  const prevAlign = context.textAlign;
-  context.textAlign = 'left';
-  for (let i = 0; i < chars.length; i++) {
-    context.fillText(chars[i], x, y);
-    x += context.measureText(chars[i]).width + tracking;
-  }
-  context.textAlign = prevAlign;
-  return totalWidth;
-}
-
-function wrapParagraphs(context, text, maxWidth) {
-  if (!text || !text.trim()) return [];
-  const paragraphs = text.split(/\r?\n/);
-  const allLines = [];
-
-  for (let pIdx = 0; pIdx < paragraphs.length; pIdx++) {
-    const trimmed = paragraphs[pIdx].trim();
-    if (!trimmed) {
-      if (allLines.length > 0 && allLines[allLines.length - 1] !== '') {
-        allLines.push('');
-      }
-      continue;
-    }
-    const rawWords = trimmed.split(/\s+/);
-    const words = [];
-    // Split any single token wider than maxWidth by character
-    for (let w = 0; w < rawWords.length; w++) {
-      const token = rawWords[w];
-      if (context.measureText(token).width <= maxWidth) {
-        words.push(token);
-      } else {
-        let chunk = '';
-        for (const ch of Array.from(token)) {
-          if (chunk && context.measureText(chunk + ch).width > maxWidth) {
-            words.push(chunk);
-            chunk = ch;
-          } else {
-            chunk += ch;
-          }
-        }
-        if (chunk) words.push(chunk);
-      }
-    }
-
-    let currentLine = words[0] || '';
-    for (let i = 1; i < words.length; i++) {
-      const candidate = currentLine + ' ' + words[i];
-      if (context.measureText(candidate).width <= maxWidth) {
-        currentLine = candidate;
-      } else {
-        allLines.push(currentLine);
-        currentLine = words[i];
-      }
-    }
-    if (currentLine) allLines.push(currentLine);
-  }
-  while (allLines.length > 0 && allLines[allLines.length - 1] === '') {
-    allLines.pop();
-  }
-  return allLines;
 }
 
 function renderStudio() {
@@ -503,167 +504,109 @@ function renderStudio() {
   const titulo = (document.getElementById('field_titulo').value || 'Comunicado Oficial').trim();
   const subtitulo = (document.getElementById('field_subtitulo').value || '').trim();
   const mensaje = (document.getElementById('field_mensaje').value || '').trim();
-  const theme = document.getElementById('studio_theme').value || 'noir';
+  const layout = (document.getElementById('studio_layout') ? document.getElementById('studio_layout').value : 'editorial');
+  const themeKey = document.getElementById('studio_theme').value || 'noir';
+  const typoKey = (document.getElementById('studio_typo') ? document.getElementById('studio_typo').value : 'signature');
   const frameStyle = (document.getElementById('studio_frame') ? document.getElementById('studio_frame').value : 'hairline');
+
+  const p = SE.getPalette(themeKey);
+  const typo = SE.getTypography(typoKey);
+  const comm = getComCommercialState();
+  const hasPrice = comm.compareActive && comm.currentPrice > 0;
+  const hasCoupon = Boolean(comm.coupon && comm.coupon.codigo);
+  const hasCommercial = hasPrice || hasCoupon;
 
   const isPost = currentFormat === 'post';
   const width = 1080;
   const height = isPost ? 1080 : 1920;
-
   canvas.width = width;
   canvas.height = height;
 
-  // Paletas Editoriales Haute Parfumerie (sin dorados saturados ni targets)
-  const palettes = {
-    noir: {
-      isLight: false,
-      bgCenter: '#141415',
-      bgEdge: '#070708',
-      title: '#FFFFFF',
-      subtitle: '#D6D6D8',
-      kicker: '#A8A8AC',
-      body: '#C6C6CA',
-      muted: '#7E7E84',
-      hairline: 'rgba(255, 255, 255, 0.16)',
-      hairlineSoft: 'rgba(255, 255, 255, 0.08)',
-      accentRule: 'rgba(255, 255, 255, 0.32)'
-    },
-    ivory: {
-      isLight: true,
-      bgCenter: '#FAF9F6',
-      bgEdge: '#EFEDE7',
-      title: '#0B0B0C',
-      subtitle: '#3A3A3D',
-      kicker: '#5A5A5E',
-      body: '#2F2F33',
-      muted: '#6E6E73',
-      hairline: 'rgba(11, 11, 12, 0.15)',
-      hairlineSoft: 'rgba(11, 11, 12, 0.07)',
-      accentRule: 'rgba(11, 11, 12, 0.30)'
-    },
-    champagne: {
-      isLight: false,
-      bgCenter: '#181512',
-      bgEdge: '#090807',
-      title: '#FAF8F4',
-      subtitle: '#D5C7AE',
-      kicker: '#C7B698',
-      body: '#C5BFB5',
-      muted: '#8D867B',
-      hairline: 'rgba(205, 188, 158, 0.22)',
-      hairlineSoft: 'rgba(205, 188, 158, 0.10)',
-      accentRule: 'rgba(205, 188, 158, 0.42)'
-    },
-    stone: {
-      isLight: true,
-      bgCenter: '#ECE9E3',
-      bgEdge: '#DFDBD3',
-      title: '#101011',
-      subtitle: '#3C3B38',
-      kicker: '#595753',
-      body: '#32312F',
-      muted: '#6B6964',
-      hairline: 'rgba(16, 16, 17, 0.16)',
-      hairlineSoft: 'rgba(16, 16, 17, 0.08)',
-      accentRule: 'rgba(16, 16, 17, 0.32)'
-    }
-  };
+  // 1. Fondo Editorial Mate Siyash
+  SE.drawBackdrop(ctx, width, height, p, isPost);
 
-  const p = palettes[theme] || palettes.noir;
-  const activeLogo = p.isLight ? siyashLogoDark : siyashLogoWhite;
+  const pad = isPost ? 54 : 70;
+  SE.drawEditorialFrame(ctx, width, height, p, frameStyle, pad);
 
-  // 1. Fondo Editorial Mate con Iluminación de Estudio Sutil
-  const bgGrad = ctx.createRadialGradient(
-    width * 0.5,
-    isPost ? height * 0.42 : height * 0.38,
-    90,
-    width * 0.5,
-    height * 0.5,
-    isPost ? width * 0.82 : height * 0.72
-  );
-  bgGrad.addColorStop(0, p.bgCenter);
-  bgGrad.addColorStop(1, p.bgEdge);
-  ctx.fillStyle = bgGrad;
-  ctx.fillRect(0, 0, width, height);
-
-  // 2. Encuadre Editorial Minimalista (sin esquinas doradas ni adornos recargados)
-  const pad = isPost ? 56 : 72;
-  if (frameStyle === 'hairline') {
+  // Decorative architectural accents per layout
+  if (layout === 'monogram') {
+    SE.drawWatermarkMonogram(ctx, width, height, p, typo, 'SIYASH', height * 0.50);
+  } else if (layout === 'arch') {
+    ctx.save();
     ctx.strokeStyle = p.hairline;
     ctx.lineWidth = 1;
-    ctx.strokeRect(pad + 0.5, pad + 0.5, width - (pad * 2) - 1, height - (pad * 2) - 1);
-  } else if (frameStyle === 'double') {
-    ctx.strokeStyle = p.hairline;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(pad + 0.5, pad + 0.5, width - (pad * 2) - 1, height - (pad * 2) - 1);
-    const innerPad = pad + (isPost ? 14 : 18);
-    ctx.strokeStyle = p.hairlineSoft;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(innerPad + 0.5, innerPad + 0.5, width - (innerPad * 2) - 1, height - (innerPad * 2) - 1);
+    const archPad = pad + (isPost ? 40 : 52);
+    SE.drawArchPath(ctx, archPad, archPad + (isPost ? 24 : 36), width - archPad * 2, height - archPad * 2 - (isPost ? 48 : 72));
+    ctx.stroke();
+    ctx.restore();
   }
 
-  // 3. Masthead Superior (Logo Siyash + Leyenda de Maison)
-  const logoCenterY = isPost ? 132 : 210;
-  const logoH = isPost ? 56 : 74;
+  const isLeftAligned = (layout === 'vogue_split' || layout === 'dossier');
+  const contentAlign = isLeftAligned ? 'left' : 'center';
+  const leftMargin = pad + (isPost ? 66 : 80);
+  const anchorX = isLeftAligned ? leftMargin : (width / 2);
+  const contentMaxW = isLeftAligned ? (width - leftMargin * 2) : (isPost ? 770 : 810);
 
-  if (activeLogo.complete && activeLogo.naturalWidth > 0) {
-    const logoW = (activeLogo.naturalWidth / activeLogo.naturalHeight) * logoH;
-    ctx.drawImage(activeLogo, (width - logoW) / 2, logoCenterY - (logoH / 2), logoW, logoH);
+  // Accent vertical architectural hairline for vogue_split
+  if (layout === 'vogue_split') {
+    ctx.save();
+    ctx.strokeStyle = p.accentRule;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(leftMargin - 26, pad + (isPost ? 68 : 100));
+    ctx.lineTo(leftMargin - 26, height - pad - (isPost ? 74 : 104));
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 2. Masthead Superior
+  const logoCenterY = isPost ? 128 : 204;
+  const logoH = isPost ? 52 : 70;
+  drawComLogo(ctx, anchorX, logoCenterY, logoH, p, typo, contentAlign);
+
+  if (layout === 'dossier') {
+    ctx.font = `400 ${isPost ? 11 : 13}px ${typo.sans}`;
+    ctx.fillStyle = p.muted;
+    SE.drawTrackedTextAligned(ctx, 'ÉDITION OFFICIELLE · SANTIAGO', width - leftMargin, logoCenterY + 6, 3.5, 'right');
+    const ruleY = logoCenterY + logoH / 2 + (isPost ? 24 : 34);
+    ctx.strokeStyle = p.hairline;
+    ctx.beginPath(); ctx.moveTo(leftMargin, ruleY); ctx.lineTo(width - leftMargin, ruleY); ctx.stroke();
   } else {
-    ctx.fillStyle = p.title;
-    ctx.font = `400 ${isPost ? 34 : 44}px "Cormorant Garamond", Georgia, serif`;
-    drawTrackedText(ctx, 'SIYASH', width / 2, logoCenterY + 10, 14);
+    const mastheadSubY = logoCenterY + (logoH / 2) + (isPost ? 24 : 34);
+    ctx.fillStyle = p.muted;
+    ctx.font = `400 ${isPost ? 11 : 13}px ${typo.sans}`;
+    SE.drawTrackedTextAligned(ctx, 'HAUTE PARFUMERIE · SANTIAGO', anchorX, mastheadSubY, isPost ? 5.2 : 6.2, contentAlign);
   }
 
-  const mastheadSubY = logoCenterY + (logoH / 2) + (isPost ? 26 : 34);
-  ctx.fillStyle = p.muted;
-  ctx.font = `400 ${isPost ? 11.5 : 13.5}px "Jost", "Inter", sans-serif`;
-  drawTrackedText(ctx, 'HAUTE PARFUMERIE · SANTIAGO', width / 2, mastheadSubY, isPost ? 5.5 : 6.5);
+  // 3. Zona Segura de Contenido Central
+  const zoneTop = logoCenterY + logoH / 2 + (isPost ? 64 : 106);
+  const footerLineY = height - pad - (isPost ? 84 : 112);
+  const commReserveH = hasCommercial
+    ? (isPost ? (hasPrice && hasCoupon ? 185 : 130) : (hasPrice && hasCoupon ? 240 : 170))
+    : 0;
+  const zoneBottom = footerLineY - (isPost ? 32 : 56);
+  const textZoneHeight = zoneBottom - zoneTop - commReserveH;
 
-  // 4. Zona Segura de Contenido Central (Centrado Óptico Dinámico)
-  const zoneTop = mastheadSubY + (isPost ? 42 : 76);
-  const footerLineY = height - pad - (isPost ? 86 : 112);
-  const zoneBottom = footerLineY - (isPost ? 36 : 64);
-  const zoneHeight = zoneBottom - zoneTop;
+  let titleFontSize = isPost ? (hasCommercial ? 54 : 62) : (hasCommercial ? 70 : 78);
+  let subFontSize = isPost ? 27 : 34;
+  let msgFontSize = isPost ? (hasCommercial ? 20 : 23) : 26;
+  const kickerFontSize = isPost ? 13 : 15.5;
+  const kickerTracking = isPost ? 6.2 : 7.5;
 
-  // Medir y adaptar suavemente tamaños si el texto es extenso para evitar cortes o vacíos
-  const titleMaxW = isPost ? 790 : 820;
-  const subMaxW = isPost ? 740 : 780;
-  const msgMaxW = isPost ? 730 : 770;
-
-  let titleFontSize = isPost ? 62 : 78;
-  let subFontSize = isPost ? 29 : 35;
-  let msgFontSize = isPost ? 23 : 27;
-  const kickerFontSize = isPost ? 13.5 : 16;
-  const kickerTracking = isPost ? 6.5 : 8;
-
-  const gapKickerToTitle = isPost ? 36 : 48;
-  const gapTitleToSubBase = isPost ? 20 : 28;
-  const gapBeforeRule = isPost ? 30 : 42;
-  const gapAfterRule = isPost ? 36 : 48;
+  const gapKickerToTitle = isPost ? 30 : 44;
+  const gapTitleToSubBase = isPost ? 18 : 26;
+  const gapBeforeRule = isPost ? 24 : 36;
+  const gapAfterRule = isPost ? 28 : 42;
 
   let titleLines = [];
   let subLines = [];
   let msgLines = [];
-  let totalHeight = 0;
+  let textTotalH = 0;
 
-  function truncateLines(lines, limit) {
-    if (lines.length <= limit) return lines;
-    const sliced = lines.slice(0, limit);
-    while (sliced.length > 1 && sliced[sliced.length - 1] === '') {
-      sliced.pop();
-    }
-    const lastIdx = sliced.length - 1;
-    if (lastIdx >= 0 && sliced[lastIdx] !== '') {
-      sliced[lastIdx] = sliced[lastIdx].replace(/[.,;:\s]+$/, '') + '…';
-    }
-    return sliced;
-  }
-
-  function computeLayoutHeight(tLines, sLines, mLines, tSize, sSize, mSize) {
+  function computeTextHeight(tLines, sLines, mLines, tSize, sSize, mSize) {
     const titleBlockH = tLines.length * (tSize * 1.12);
-    const subBlockH = sLines.length ? (gapTitleToSubBase + sLines.length * (sSize * 1.30)) : 0;
-    const msgLeading = mSize * 1.62;
+    const subBlockH = sLines.length ? (gapTitleToSubBase + sLines.length * (sSize * 1.28)) : 0;
+    const msgLeading = mSize * 1.58;
     let msgBlockH = 0;
     if (mLines.length) {
       msgBlockH = gapBeforeRule + gapAfterRule;
@@ -674,121 +617,136 @@ function renderStudio() {
     return kickerFontSize + gapKickerToTitle + titleBlockH + subBlockH + msgBlockH;
   }
 
-  // Ajustar escala en hasta 5 pasos para asegurar cero desborde hacia el footer
   const maxTitleLines = isPost ? 3 : 4;
   const maxSubLines = isPost ? 2 : 3;
-  const maxMsgLines = isPost ? 8 : 14;
+  const maxMsgLines = isPost ? (hasCommercial ? 5 : 8) : (hasCommercial ? 10 : 14);
 
   for (let attempt = 0; attempt < 5; attempt++) {
-    ctx.font = `400 ${titleFontSize}px "Cormorant Garamond", Georgia, serif`;
-    titleLines = wrapParagraphs(ctx, titulo, titleMaxW);
-    if (titleLines.length > 3 && attempt === 0) {
-      titleFontSize = isPost ? 54 : 68;
-      ctx.font = `400 ${titleFontSize}px "Cormorant Garamond", Georgia, serif`;
-      titleLines = wrapParagraphs(ctx, titulo, titleMaxW);
-    }
-    titleLines = truncateLines(titleLines, maxTitleLines);
+    ctx.font = `${typo.displayWeight} ${titleFontSize}px ${typo.display}`;
+    titleLines = SE.truncateLines(SE.wrapParagraphs(ctx, titulo, contentMaxW), maxTitleLines);
 
-    ctx.font = `italic 400 ${subFontSize}px "Cormorant Garamond", Georgia, serif`;
-    subLines = subtitulo ? truncateLines(wrapParagraphs(ctx, subtitulo, subMaxW), maxSubLines) : [];
+    ctx.font = `italic 400 ${subFontSize}px ${typo.display}`;
+    subLines = subtitulo ? SE.truncateLines(SE.wrapParagraphs(ctx, subtitulo, contentMaxW), maxSubLines) : [];
 
-    ctx.font = `300 ${msgFontSize}px "Jost", "Inter", sans-serif`;
-    msgLines = mensaje ? truncateLines(wrapParagraphs(ctx, mensaje, msgMaxW), maxMsgLines) : [];
+    ctx.font = `300 ${msgFontSize}px ${typo.sans}`;
+    msgLines = mensaje ? SE.truncateLines(SE.wrapParagraphs(ctx, mensaje, contentMaxW), maxMsgLines) : [];
 
-    totalHeight = computeLayoutHeight(titleLines, subLines, msgLines, titleFontSize, subFontSize, msgFontSize);
+    textTotalH = computeTextHeight(titleLines, subLines, msgLines, titleFontSize, subFontSize, msgFontSize);
+    if (textTotalH <= textZoneHeight || attempt === 4) break;
 
-    if (totalHeight <= zoneHeight || attempt === 4) break;
-
-    titleFontSize = Math.max(36, Math.round(titleFontSize * 0.90));
-    subFontSize = Math.max(20, Math.round(subFontSize * 0.92));
-    msgFontSize = Math.max(17, Math.round(msgFontSize * 0.90));
+    titleFontSize = Math.max(34, Math.round(titleFontSize * 0.90));
+    subFontSize = Math.max(19, Math.round(subFontSize * 0.92));
+    msgFontSize = Math.max(16, Math.round(msgFontSize * 0.90));
   }
 
-  // Garantía final: si aún excede zoneHeight, recorta líneas de mensaje limpiamente
-  while (totalHeight > zoneHeight && msgLines.length > 1) {
-    msgLines = truncateLines(msgLines, msgLines.length - 1);
-    totalHeight = computeLayoutHeight(titleLines, subLines, msgLines, titleFontSize, subFontSize, msgFontSize);
+  while (textTotalH > textZoneHeight && msgLines.length > 1) {
+    msgLines = SE.truncateLines(msgLines, msgLines.length - 1);
+    textTotalH = computeTextHeight(titleLines, subLines, msgLines, titleFontSize, subFontSize, msgFontSize);
   }
 
-  // Posición inicial con balance óptico clásico (47% del espacio disponible)
-  let y = zoneTop + Math.max(0, (zoneHeight - totalHeight) * 0.47);
+  const combinedTotalH = textTotalH + (hasCommercial ? commReserveH : 0);
+  let y = zoneTop + Math.max(0, (zoneBottom - zoneTop - combinedTotalH) * 0.46);
 
-  // 4A. Kicker Editorial Puro (SIN píldora, SIN recuadro, SIN target)
+  // 3A. Kicker Editorial Puro (sin píldoras ni targets)
   ctx.fillStyle = p.kicker;
-  ctx.font = `500 ${kickerFontSize}px "Jost", "Inter", sans-serif`;
+  ctx.font = `500 ${kickerFontSize}px ${typo.sans}`;
   const kickerBaselineY = y + kickerFontSize;
-  const kickerW = drawTrackedText(ctx, badge, width / 2, kickerBaselineY, kickerTracking);
+  const kickerW = SE.drawTrackedTextAligned(ctx, badge, anchorX, kickerBaselineY, kickerTracking, contentAlign);
 
-  // Filetes laterales minimalistas (1px) flanqueando la categoría
-  const flankLen = isPost ? 28 : 36;
-  const flankGap = isPost ? 20 : 24;
-  const ruleCenterY = kickerBaselineY - (kickerFontSize * 0.34);
-  ctx.strokeStyle = p.accentRule;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo((width - kickerW) / 2 - flankGap - flankLen, ruleCenterY);
-  ctx.lineTo((width - kickerW) / 2 - flankGap, ruleCenterY);
-  ctx.moveTo((width + kickerW) / 2 + flankGap, ruleCenterY);
-  ctx.lineTo((width + kickerW) / 2 + flankGap + flankLen, ruleCenterY);
-  ctx.stroke();
+  if (!isLeftAligned) {
+    const flankLen = isPost ? 28 : 36;
+    const flankGap = isPost ? 18 : 24;
+    const ruleCenterY = kickerBaselineY - (kickerFontSize * 0.34);
+    ctx.strokeStyle = p.accentRule;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo((width - kickerW) / 2 - flankGap - flankLen, ruleCenterY);
+    ctx.lineTo((width - kickerW) / 2 - flankGap, ruleCenterY);
+    ctx.moveTo((width + kickerW) / 2 + flankGap, ruleCenterY);
+    ctx.lineTo((width + kickerW) / 2 + flankGap + flankLen, ruleCenterY);
+    ctx.stroke();
+  }
 
   y = kickerBaselineY + gapKickerToTitle;
 
-  // 4B. Título Principal (Display Serif de Alta Costura)
+  // 3B. Título Principal (Display Serif)
   ctx.fillStyle = p.title;
-  ctx.font = `400 ${titleFontSize}px "Cormorant Garamond", Georgia, serif`;
-  ctx.textAlign = 'center';
+  ctx.font = `${typo.displayWeight} ${titleFontSize}px ${typo.display}`;
+  ctx.textAlign = contentAlign;
   const titleLeading = titleFontSize * 1.12;
   for (let i = 0; i < titleLines.length; i++) {
     y += titleFontSize * 0.88;
-    ctx.fillText(titleLines[i], width / 2, y);
+    ctx.fillText(titleLines[i], anchorX, y);
     y += (titleLeading - titleFontSize * 0.88);
   }
 
-  // 4C. Subtítulo en Itálica Editorial
+  // 3C. Subtítulo en Itálica Editorial
   if (subLines.length > 0) {
     y += gapTitleToSubBase;
     ctx.fillStyle = p.subtitle;
-    ctx.font = `italic 400 ${subFontSize}px "Cormorant Garamond", Georgia, serif`;
-    ctx.textAlign = 'center';
-    const subLeading = subFontSize * 1.30;
+    ctx.font = `italic 400 ${subFontSize}px ${typo.display}`;
+    ctx.textAlign = contentAlign;
+    const subLeading = subFontSize * 1.28;
     for (let i = 0; i < subLines.length; i++) {
       y += subFontSize * 0.85;
-      ctx.fillText(subLines[i], width / 2, y);
+      ctx.fillText(subLines[i], anchorX, y);
       y += (subLeading - subFontSize * 0.85);
     }
   }
 
-  // 4D. Separador Hairline + Cuerpo Editorial
+  // 3D. Separador Hairline + Cuerpo Editorial
   if (msgLines.length > 0) {
     y += gapBeforeRule;
-    const ruleHalfW = isPost ? 34 : 44;
+    const ruleHalfW = isPost ? 36 : 46;
     ctx.strokeStyle = p.accentRule;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(width / 2 - ruleHalfW, y);
-    ctx.lineTo(width / 2 + ruleHalfW, y);
+    if (isLeftAligned) {
+      ctx.moveTo(anchorX, y);
+      ctx.lineTo(anchorX + ruleHalfW * 2, y);
+    } else {
+      ctx.moveTo(width / 2 - ruleHalfW, y);
+      ctx.lineTo(width / 2 + ruleHalfW, y);
+    }
     ctx.stroke();
 
     y += gapAfterRule;
-
     ctx.fillStyle = p.body;
-    ctx.font = `300 ${msgFontSize}px "Jost", "Inter", sans-serif`;
-    ctx.textAlign = 'center';
-    const msgLeading = msgFontSize * 1.62;
+    ctx.font = `300 ${msgFontSize}px ${typo.sans}`;
+    ctx.textAlign = contentAlign;
+    const msgLeading = msgFontSize * 1.58;
     for (let i = 0; i < msgLines.length; i++) {
       if (msgLines[i] === '') {
         y += msgLeading * 0.55;
       } else {
         y += msgFontSize * 0.85;
-        ctx.fillText(msgLines[i], width / 2, y);
+        ctx.fillText(msgLines[i], anchorX, y);
         y += (msgLeading - msgFontSize * 0.85);
       }
     }
   }
 
-  // 5. Footer Editorial Siyash (Firma & Canales Oficiales)
-  const footerRuleInset = pad + (isPost ? 56 : 72);
+  // 3E. Bloque Comercial Opcional (Comparativa de Precio y/o Código de Cupón)
+  if (hasCommercial) {
+    const commY = y + (isPost ? (hasPrice ? 46 : 24) : (hasPrice ? 66 : 36));
+    SE.drawCommercialBlock(ctx, {
+      x: anchorX,
+      y: commY,
+      maxWidth: contentMaxW,
+      align: contentAlign,
+      palette: p,
+      typo,
+      scale: isPost ? 0.90 : 1.12,
+      currentPrice: hasPrice ? comm.currentPrice : 0,
+      compareActive: hasPrice,
+      oldPrice: comm.oldPrice,
+      coupon: comm.coupon,
+      priceStyle: 'sculpted'
+    });
+  }
+
+  // 4. Footer Editorial Siyash
+  const footerRuleInset = isLeftAligned ? leftMargin : (pad + (isPost ? 56 : 72));
   ctx.strokeStyle = p.hairline;
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -798,40 +756,61 @@ function renderStudio() {
 
   const footerPrimaryY = footerLineY + (isPost ? 34 : 42);
   ctx.fillStyle = p.kicker;
-  ctx.font = `500 ${isPost ? 12.5 : 14.5}px "Jost", "Inter", sans-serif`;
-  drawTrackedText(
+  ctx.font = `500 ${isPost ? 12 : 14.5}px ${typo.sans}`;
+  SE.drawTrackedTextAligned(
     ctx,
     'SIYASH.CL   ·   @SIYASH.CL   ·   +56 9 6667 7525',
-    width / 2,
+    anchorX,
     footerPrimaryY,
-    isPost ? 3.5 : 4.2
+    isPost ? 3.5 : 4.2,
+    contentAlign
   );
 
   const footerSecondaryY = footerPrimaryY + (isPost ? 24 : 30);
   ctx.fillStyle = p.muted;
-  ctx.font = `400 ${isPost ? 11 : 12.5}px "Jost", "Inter", sans-serif`;
-  drawTrackedText(
+  ctx.font = `400 ${isPost ? 10.5 : 12.5}px ${typo.sans}`;
+  SE.drawTrackedTextAligned(
     ctx,
     '100% ORIGINALES SELLADOS   ·   ENVÍOS A TODO CHILE',
-    width / 2,
+    anchorX,
     footerSecondaryY,
-    isPost ? 3.2 : 3.8
+    isPost ? 3.0 : 3.8,
+    contentAlign
   );
 
   // Actualizar el Caption
-  updateCaptionBox(badge, titulo, subtitulo, mensaje);
+  updateCaptionBox(badge, titulo, subtitulo, mensaje, comm);
 }
 
-function updateCaptionBox(badge, titulo, subtitulo, mensaje) {
+function updateCaptionBox(badge, titulo, subtitulo, mensaje, comm) {
   const ctaTexto = document.getElementById('field_cta_texto').value || 'Ver en Siyash';
   const ctaUrl = document.getElementById('field_cta_url').value || 'https://siyash.cl/perfumes';
+
+  const promoLines = [];
+  if (comm && comm.compareActive && comm.currentPrice > 0) {
+    if (comm.oldPrice > comm.currentPrice) {
+      const pct = Math.round(((comm.oldPrice - comm.currentPrice) / comm.oldPrice) * 100);
+      promoLines.push(`🏷️ Antes: ${SE.formatCLP(comm.oldPrice)} → Ahora: ${SE.formatCLP(comm.currentPrice)} (-${pct}%)`);
+    } else {
+      promoLines.push(`💰 Precio especial: ${SE.formatCLP(comm.currentPrice)}`);
+    }
+  }
+  if (comm && comm.coupon && comm.coupon.codigo) {
+    const calc = SE.computeCouponDiscount(comm.currentPrice || 0, comm.coupon);
+    if (comm.compareActive && comm.currentPrice > 0 && calc.discountAmt > 0) {
+      promoLines.push(`🎟️ Con código ${comm.coupon.codigo} (${calc.label}): ${SE.formatCLP(calc.finalPrice)}`);
+    } else {
+      promoLines.push(`🎟️ Usa el código ${comm.coupon.codigo} y obtén ${calc.label}`);
+    }
+  }
+  const promoSection = promoLines.length ? ('\n' + promoLines.join('\n') + '\n') : '';
 
   const caption = `${badge} · SIYASH PERFUMERÍA
 
 ${titulo.toUpperCase()}
 ${subtitulo ? subtitulo + '\n' : ''}
 ${mensaje}
-
+${promoSection}
 🔗 ${ctaTexto}: ${ctaUrl}
 💬 WhatsApp: +56 9 6667 7525
 📲 Instagram: @siyash.cl

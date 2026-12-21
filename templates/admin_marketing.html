@@ -1,10 +1,11 @@
 {% extends "base.html" %}
 {% block content %}
 
-<!-- Google Fonts Especializadas para Alta Perfumería & Editorial -->
+<!-- Google Fonts Especializadas para Alta Perfumería & Editorial Siyash -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600;700&family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&family=Jost:wght@300;400;500;600;700&family=Montserrat:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400;0,6..96,500;0,6..96,600;1,6..96,400&family=Cinzel:wght@400;500;600;700&family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&family=Jost:wght@300;400;500;600;700&family=Montserrat:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
+<script src="/static/js/siyash_editorial_studio.js"></script>
 
 <!-- Header Editorial Siyash -->
 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
@@ -16,8 +17,8 @@
       <span class="text-xs text-slate-300">·</span>
       <span class="text-xs font-medium text-slate-500 uppercase tracking-wider">Social Studio 1080p</span>
     </div>
-    <h1 class="text-2xl sm:text-3xl font-serif text-slate-900 mt-1 tracking-tight">Marketing & Editorial Studio</h1>
-    <p class="text-xs text-slate-500 mt-0.5 font-light">Diseño editorial de lujo para Instagram (Post 1:1 y Stories 9:16) con tipografía de alta costura y pirámide olfativa.</p>
+    <h1 class="text-2xl sm:text-3xl font-serif text-slate-900 mt-1 tracking-tight">Marketing &amp; Editorial Studio</h1>
+    <p class="text-xs text-slate-500 mt-0.5 font-light">Diseño editorial de alta costura para Instagram (Post 1:1 y Stories 9:16) con comparativa de precios, cupones activos y 5 composiciones exclusivas.</p>
   </div>
 
   <div class="flex items-center gap-2">
@@ -35,10 +36,10 @@
 <!-- Main Studio Layout: 3 Columns -->
 <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
 
-  <!-- COL 1: Selector de Fragancias y Atmósfera Editorial (4 cols) -->
+  <!-- COL 1: Selector de Fragancias, Ofertas/Cupones y Dirección de Arte (4 cols) -->
   <div class="lg:col-span-4 space-y-5">
-    
-    <!-- Selector de Productos -->
+
+    <!-- 1. Selector de Productos -->
     <div class="bg-white border border-slate-200 rounded-xl shadow-sm p-4 sm:p-5">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3 mb-3">
         <span class="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
@@ -48,14 +49,12 @@
         <span class="text-[10px] text-slate-400 font-mono">{{ products|length }} disponibles</span>
       </div>
 
-      <!-- Buscador dinámico -->
       <div class="relative mb-3">
         <input type="text" id="product_search" placeholder="Buscar por marca o nombre..." oninput="filterProducts()" class="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg pl-8 pr-3 py-2.5 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-900 focus:bg-white transition-all">
         <svg class="w-4 h-4 text-slate-400 absolute left-2.5 top-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
       </div>
 
-      <!-- Lista con scroll -->
-      <div id="product_list" class="space-y-1 max-h-[310px] overflow-y-auto pr-1">
+      <div id="product_list" class="space-y-1 max-h-[250px] overflow-y-auto pr-1">
         {% for p in products %}
         <div onclick="selectProduct('{{ p.sku }}')" id="item-{{ p.sku }}" data-search="{{ (p.nombre ~ ' ' ~ p.linea)|lower }}" class="product-item flex items-center gap-3 p-2 rounded-lg cursor-pointer border border-transparent hover:border-slate-200 hover:bg-slate-50 transition-all {% if first_product and p.sku == first_product.sku %}bg-slate-900 text-white font-medium{% endif %}">
           <div class="w-10 h-10 rounded bg-white shrink-0 overflow-hidden flex items-center justify-center border border-slate-200 p-0.5">
@@ -68,19 +67,87 @@
           <div class="flex-1 min-w-0">
             <p class="text-[9px] uppercase tracking-widest truncate {% if first_product and p.sku == first_product.sku %}text-slate-300{% else %}text-slate-400{% endif %}">{{ p.linea }}</p>
             <p class="text-xs truncate leading-tight {% if first_product and p.sku == first_product.sku %}text-white font-serif{% else %}text-slate-900{% endif %}">{{ p.nombre }}</p>
-            <p class="text-[11px] font-semibold mt-0.5 {% if first_product and p.sku == first_product.sku %}text-emerald-400{% else %}text-slate-700{% endif %}">${{ "{:,}".format(p.precio_venta|int).replace(',', '.') }}</p>
+            <div class="flex items-center gap-1.5 mt-0.5">
+              <p class="text-[11px] font-semibold {% if first_product and p.sku == first_product.sku %}text-emerald-400{% else %}text-slate-700{% endif %}">${{ "{:,}".format(p.precio_venta|int).replace(',', '.') }}</p>
+              {% if p.promo_pct and p.promo_pct > 0 %}
+                <span class="text-[9px] px-1.5 py-0.2 rounded bg-rose-600 text-white font-semibold">-{{ p.promo_pct }}%</span>
+              {% endif %}
+            </div>
           </div>
         </div>
         {% endfor %}
       </div>
     </div>
 
-    <!-- Atmósfera & Dirección de Arte -->
+    <!-- 2. Comparativa de Precio & Cupón de Descuento (combinables o independientes) -->
     <div class="bg-white border border-slate-200 rounded-xl shadow-sm p-4 sm:p-5 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-2.5">
+        <span class="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+          <svg class="w-4 h-4 text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"/></svg>
+          2. Comparativa &amp; Cupón
+        </span>
+        <span class="text-[10px] text-slate-400">Juntas o separadas</span>
+      </div>
+
+      <!-- Función A: Comparativa de Precio -->
+      <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2.5">
+        <label class="flex items-center justify-between gap-2 cursor-pointer">
+          <div>
+            <span class="block text-xs font-semibold text-slate-900">Comparativa de precio</span>
+            <span class="block text-[10px] text-slate-500">Muestra precio sin descuento (tachado) vs precio actual.</span>
+          </div>
+          <input type="checkbox" id="enable_price_compare" onchange="onPricingControlChange()" class="w-4 h-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900">
+        </label>
+
+        <div id="price_compare_fields" class="hidden pt-2 border-t border-slate-200 space-y-2.5">
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[10px] uppercase tracking-wider font-semibold text-slate-500 mb-1">Sin descuento ($)</label>
+              <input type="number" id="compare_old_price" min="0" step="10" oninput="onPricingControlChange()" placeholder="Ej: 49990" class="w-full text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 font-mono text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-900">
+            </div>
+            <div>
+              <label class="block text-[10px] uppercase tracking-wider font-semibold text-slate-500 mb-1">Precio actual ($)</label>
+              <input type="number" id="compare_current_price" min="0" step="10" oninput="onPricingControlChange()" placeholder="Ej: 39990" class="w-full text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 font-mono text-slate-900 font-semibold focus:outline-none focus:ring-1 focus:ring-slate-900">
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1">
+            <span class="text-[10px] text-slate-400 mr-1">Referencia rápida:</span>
+            <button type="button" onclick="applyQuickCompare('promo')" id="btn_quick_promo" class="hidden px-2 py-0.5 text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 rounded hover:bg-rose-100">Promo Tienda</button>
+            <button type="button" onclick="applyQuickCompare('retail')" id="btn_quick_retail" class="hidden px-2 py-0.5 text-[10px] font-semibold bg-slate-900 text-white rounded hover:bg-black">Ref. Retail</button>
+            <button type="button" onclick="applyQuickCompare(15)" class="px-2 py-0.5 text-[10px] font-medium bg-white border border-slate-200 rounded hover:border-slate-800">-15%</button>
+            <button type="button" onclick="applyQuickCompare(20)" class="px-2 py-0.5 text-[10px] font-medium bg-white border border-slate-200 rounded hover:border-slate-800">-20%</button>
+            <button type="button" onclick="applyQuickCompare(30)" class="px-2 py-0.5 text-[10px] font-medium bg-white border border-slate-200 rounded hover:border-slate-800">-30%</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Función B: Selector de Código de Cupón Disponible -->
+      <div>
+        <label class="block text-[10px] uppercase tracking-widest font-semibold text-slate-500 mb-1">Aplicar Código de Cupón Disponible</label>
+        <select id="selected_coupon" onchange="onPricingControlChange()" class="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-slate-900">
+          <option value="">Sin código de cupón</option>
+          {% for c in coupons %}
+          <option value="{{ c.codigo }}">
+            {{ c.codigo }} — {% if c.tipo == 'porcentaje' %}{{ c.valor }}% OFF{% else %}-${{ "{:,}".format(c.valor).replace(',', '.') }}{% endif %}{% if c.es_privado %} (Privado){% endif %}{% if c.minimo_compra %} · Mín. ${{ "{:,}".format(c.minimo_compra).replace(',', '.') }}{% endif %}
+          </option>
+          {% endfor %}
+        </select>
+        {% if not coupons %}
+        <p class="text-[10px] text-slate-400 mt-1">No hay cupones activos. Podés crear uno en <a href="/admin/cupones" class="underline text-slate-700">Cupones</a>.</p>
+        {% endif %}
+      </div>
+
+      <!-- Resumen Dinámico del Precio Final en la Pieza -->
+      <div id="pricing_live_summary" class="hidden rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-700 space-y-0.5"></div>
+    </div>
+
+    <!-- 3. Atmósfera & Dirección de Arte -->
+    <div class="bg-white border border-slate-200 rounded-xl shadow-sm p-4 sm:p-5 space-y-3.5">
       <div class="border-b border-slate-100 pb-2">
         <span class="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
           <svg class="w-4 h-4 text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-          2. Dirección de Arte & Formato
+          3. Dirección de Arte &amp; Diseño
         </span>
       </div>
 
@@ -90,54 +157,81 @@
         <div class="grid grid-cols-2 gap-2 bg-slate-100 p-1 rounded-lg text-xs">
           <button type="button" id="btn-post" onclick="setStudioFormat('post')" class="py-2 px-3 rounded-md bg-white text-slate-900 shadow-sm font-semibold transition-all flex items-center justify-center gap-1.5">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" stroke-width="2"/></svg>
-            Post Cuadrado (1:1)
+            Post (1:1)
           </button>
           <button type="button" id="btn-story" onclick="setStudioFormat('story')" class="py-2 px-3 rounded-md text-slate-600 hover:text-slate-900 transition-all flex items-center justify-center gap-1.5">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2" stroke-width="2"/></svg>
-            Story / Reel (9:16)
+            Story (9:16)
           </button>
         </div>
       </div>
 
-      <!-- Atmósfera de Lujo (Paleta Minimalista) -->
+      <!-- Diseño / Composición Editorial -->
       <div>
-        <label class="block text-[10px] uppercase tracking-widest font-semibold text-slate-500 mb-1">Atmósfera Visual</label>
+        <label class="block text-[10px] uppercase tracking-widest font-semibold text-slate-500 mb-1">Diseño / Composición</label>
+        <select id="studio_layout" onchange="renderStudio()" class="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-slate-900">
+          <option value="atelier" selected>Atelier Clásico (Centrado de Galería)</option>
+          <option value="vogue_split">Vogue Split (Editorial Asimétrico)</option>
+          <option value="arch">Galería Parisina (Arco &amp; Monograma)</option>
+          <option value="poster">Portada Maison (Tipografía Monumental)</option>
+          <option value="apothecary">Ficha de Colección (Estilo Maison / Le Labo)</option>
+        </select>
+      </div>
+
+      <!-- Paleta de Color Siyash -->
+      <div>
+        <label class="block text-[10px] uppercase tracking-widest font-semibold text-slate-500 mb-1">Paleta de Color Siyash</label>
         <select id="studio_theme" onchange="renderStudio()" class="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-slate-900">
-          <option value="obsidian" selected>Obsidian & Champagne Gold (Lujo Imperial Siyash)</option>
-          <option value="noir">Noir & Silver (Siyash Signature — Negro Profundo & Plata)</option>
-          <option value="ivory">Atelier Siyash Blanc (Estudio Minimalista Blanco)</option>
-          <option value="sapphire">Midnight Sapphire (Zafiro Noche Profundo & Oro)</option>
-          <option value="ruby">Ruby Velvet (Borgoña Oscuro & Oro Champagne)</option>
+          <option value="noir" selected>Siyash Noir (Monocromo Signature)</option>
+          <option value="ivory">Atelier Blanc (Porcelana &amp; Tinta Negra)</option>
+          <option value="marfil">Papel Marfil (Editorial Cremoso)</option>
+          <option value="stone">Gris Galería (Piedra Francesa)</option>
+          <option value="champagne">Obsidian &amp; Champagne (Lujo Nocturno)</option>
+          <option value="burgundy">Terciopelo Burdeos (Haute Couture)</option>
+          <option value="emerald">Esmeralda Botánica (Maison Niche)</option>
+          <option value="midnight">Medianoche Índigo (Zafiro Editorial)</option>
         </select>
       </div>
 
-      <!-- Estilo de Presentación del Precio -->
-      <div>
-        <label class="block text-[10px] uppercase tracking-widest font-semibold text-slate-500 mb-1">Tipografía del Precio</label>
-        <select id="price_style" onchange="renderStudio()" class="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-slate-900">
-          <option value="sculpted" selected>Tipografía Esculpida de Lujo (Pura, Sin Recuadros)</option>
-          <option value="haute">Sello Haute Parfumerie (Con Filetes Hairline Laterales)</option>
-          <option value="minimal">Minimalista Siyash (Serena y Delicada)</option>
-        </select>
+      <!-- Tipografía -->
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="block text-[10px] uppercase tracking-widest font-semibold text-slate-500 mb-1">Tipografía</label>
+          <select id="studio_typo" onchange="renderStudio()" class="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2 text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-slate-900">
+            <option value="signature" selected>Siyash Signature</option>
+            <option value="didone">Alta Moda Didone</option>
+            <option value="paris">Maison Parisina</option>
+            <option value="imperial">Grabado Imperial</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[10px] uppercase tracking-widest font-semibold text-slate-500 mb-1">Estilo Precio</label>
+          <select id="price_style" onchange="renderStudio()" class="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2 text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-slate-900">
+            <option value="sculpted" selected>Esculpido Puro</option>
+            <option value="haute">Haute (Filetes)</option>
+            <option value="minimal">Minimal Sans</option>
+          </select>
+        </div>
       </div>
 
-      <!-- Presentación de la Botella (Vitrina) -->
-      <div>
-        <label class="block text-[10px] uppercase tracking-widest font-semibold text-slate-500 mb-1">Vitrina del Producto</label>
-        <select id="display_style" onchange="renderStudio()" class="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-slate-900">
-          <option value="passepartout" selected>Vitrina de Galería (Passe-Partout con Sombra Suave)</option>
-          <option value="seamless">Fusión de Estudio (Sin Vitrina / Silueta Flotante)</option>
-        </select>
-      </div>
-
-      <!-- Estilo de Marco Editorial -->
-      <div>
-        <label class="block text-[10px] uppercase tracking-widest font-semibold text-slate-500 mb-1">Encuadre Editorial</label>
-        <select id="frame_style" onchange="renderStudio()" class="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-slate-900">
-          <option value="double" selected>Doble Línea Galería Fina (Alta Costura)</option>
-          <option value="single">Filete Minimalista Sencillo</option>
-          <option value="none">Sin Marco (Lienzo Abierto / Fotografía Pura)</option>
-        </select>
+      <!-- Vitrina + Marco -->
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="block text-[10px] uppercase tracking-widest font-semibold text-slate-500 mb-1">Vitrina</label>
+          <select id="display_style" onchange="renderStudio()" class="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2 text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-slate-900">
+            <option value="passepartout" selected>Passe-Partout</option>
+            <option value="seamless">Fusión Estudio</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[10px] uppercase tracking-widest font-semibold text-slate-500 mb-1">Encuadre</label>
+          <select id="frame_style" onchange="renderStudio()" class="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2 text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-slate-900">
+            <option value="double" selected>Doble Filete</option>
+            <option value="hairline">Filete Fino</option>
+            <option value="museum">Galería Museo</option>
+            <option value="none">Sin Marco</option>
+          </select>
+        </div>
       </div>
 
       <!-- Cuenta de Instagram -->
@@ -152,24 +246,22 @@
   </div>
 
   <!-- COL 2: Lienzo Canvas Responsivo 1080p (4 cols) -->
-  <div class="lg:col-span-4 bg-white border border-slate-200 rounded-xl shadow-sm p-4 sm:p-5 flex flex-col items-center">
+  <div class="lg:col-span-4 bg-white border border-slate-200 rounded-xl shadow-sm p-4 sm:p-5 flex flex-col items-center lg:sticky lg:top-16">
     <div class="w-full flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
       <div>
         <span class="text-xs font-bold uppercase tracking-wider text-slate-900 flex items-center gap-1.5">
           <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-          3. Pieza en Alta Resolución
+          4. Pieza en Alta Resolución
         </span>
         <p class="text-[10px] text-slate-400 mt-0.5">Renderizado vectorial fiel 1:1 a la descarga</p>
       </div>
       <span id="res_indicator" class="text-[10px] font-mono text-slate-500 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">1080 × 1080</span>
     </div>
 
-    <!-- Contenedor del Canvas: 100% Responsivo y fiel a la descarga -->
     <div class="w-full flex items-center justify-center p-3 sm:p-5 bg-[#090a0f] rounded-xl border border-slate-800 shadow-2xl overflow-hidden min-h-[440px] max-h-[580px]">
       <canvas id="marketingCanvas" class="max-w-full max-h-[520px] w-auto h-auto object-contain rounded shadow-2xl ring-1 ring-white/10 transition-all"></canvas>
     </div>
 
-    <!-- Botones de Descarga y Publicación -->
     <div class="w-full mt-4 space-y-2">
       <button type="button" onclick="descargarImagenPNG()" class="w-full py-3 px-4 bg-slate-900 text-white text-xs font-semibold rounded-lg hover:bg-black shadow-md flex items-center justify-center gap-2 transition-all">
         <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
@@ -188,7 +280,7 @@
     <div class="flex items-center justify-between border-b border-slate-100 pb-3 mb-3">
       <span class="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
         <svg class="w-4 h-4 text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
-        4. Copy & Descripción
+        5. Copy &amp; Descripción
       </span>
       <button type="button" onclick="regenerarCopy()" class="text-[11px] text-slate-500 hover:text-slate-900 font-medium flex items-center gap-1 transition-colors">
         <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
@@ -196,14 +288,12 @@
       </button>
     </div>
 
-    <p class="text-[11px] text-slate-400 mb-2">Descripción sensorial con pirámide olfativa, precio, llamadas a la acción y hashtags optimizados.</p>
+    <p class="text-[11px] text-slate-400 mb-2">Se sincroniza automáticamente con la comparativa de precio y el código de cupón elegido.</p>
 
-    <!-- Textarea del Copy editable -->
-    <div class="flex-1 min-h-[320px] relative mb-3">
-      <textarea id="instagram_caption" rows="16" class="w-full h-full text-xs font-sans text-slate-800 bg-slate-50 border border-slate-200 rounded-lg p-3 leading-relaxed focus:outline-none focus:ring-1 focus:ring-slate-900 focus:bg-white resize-none transition-all">{{ initial_caption }}</textarea>
+    <div class="flex-1 min-h-[340px] relative mb-3">
+      <textarea id="instagram_caption" rows="17" class="w-full h-full text-xs font-sans text-slate-800 bg-slate-50 border border-slate-200 rounded-lg p-3 leading-relaxed focus:outline-none focus:ring-1 focus:ring-slate-900 focus:bg-white resize-none transition-all">{{ initial_caption }}</textarea>
     </div>
 
-    <!-- Botones de Acción de Copy -->
     <div class="space-y-2">
       <button type="button" id="btn-copy" onclick="copiarTextoPortapapeles()" class="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg shadow-sm flex items-center justify-center gap-2 transition-all">
         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"/></svg>
@@ -220,13 +310,11 @@
       </div>
     </div>
   </div>
-
 </div>
 
 <!-- Modal para Bot / Automatización de Instagram -->
 <div id="modal_instagram" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
   <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 relative">
-    
     <div class="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
       <div class="flex items-center gap-2">
         <div class="w-8 h-8 rounded-full bg-slate-900 flex items-center justify-center text-white">
@@ -239,13 +327,12 @@
       </button>
     </div>
 
-    <!-- Advertencia Técnica Profesional -->
     <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 mb-4 text-xs text-slate-700 leading-relaxed">
       <p class="font-semibold text-slate-900 flex items-center gap-1.5 mb-1">
         <svg class="w-4 h-4 text-slate-500 shrink-0" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd"/></svg>
         Seguridad de Cuenta Meta
       </p>
-      Si Meta solicita verificación 2FA (por conexión desde IP de datacenter), el sistema te provee el botón de 1 clic para abrir <b>Meta Business Suite</b> con la imagen ya descargada y el texto copiado, evitando suspensiones o bloqueos.
+      Si Meta solicita verificación 2FA, el sistema te provee el botón de 1 clic para abrir <b>Meta Business Suite</b> con la imagen descargada y el texto copiado.
     </div>
 
     <form id="bot_form" onsubmit="ejecutarBotInstagram(event)" class="space-y-3">
@@ -253,40 +340,40 @@
         <label class="block text-[10px] uppercase tracking-widest font-semibold text-slate-600 mb-1">Usuario de Instagram</label>
         <input type="text" id="insta_user" required placeholder="ej: siyash.cl" class="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900">
       </div>
-
       <div>
         <label class="block text-[10px] uppercase tracking-widest font-semibold text-slate-600 mb-1">Contraseña</label>
         <input type="password" id="insta_pass" required placeholder="••••••••••••" class="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900">
       </div>
-
       <div id="bot_status" class="hidden text-xs p-3 rounded-lg"></div>
-
       <div class="pt-2 flex gap-2">
-        <button type="button" onclick="cerrarModalInstagram()" class="flex-1 py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition-colors">
-          Cancelar
-        </button>
-        <button type="submit" id="btn-submit-bot" class="flex-1 py-2.5 px-4 bg-slate-900 hover:bg-black text-white text-xs font-semibold rounded-lg shadow-sm transition-all flex items-center justify-center gap-1.5">
-          <span>Intentar Conexión</span>
-        </button>
+        <button type="button" onclick="cerrarModalInstagram()" class="flex-1 py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition-colors">Cancelar</button>
+        <button type="submit" id="btn-submit-bot" class="flex-1 py-2.5 px-4 bg-slate-900 hover:bg-black text-white text-xs font-semibold rounded-lg shadow-sm transition-all flex items-center justify-center gap-1.5"><span>Intentar Conexión</span></button>
       </div>
     </form>
-
   </div>
 </div>
 
-<!-- Motor Gráfico Editorial & Lógica del Studio -->
+<!-- Motor Gráfico Editorial Haute Parfumerie Siyash -->
 <script>
+const SE = window.SiyashEditorial;
 let currentProduct = {{ (first_product or {})|tojson }};
+const availableCoupons = {{ (coupons or [])|tojson }};
 let currentFormat = 'post'; // 'post' (1080x1080) | 'story' (1080x1920)
+let captionDebounceTimer = null;
 
 const canvas = document.getElementById('marketingCanvas');
 const ctx = canvas.getContext('2d');
 
-// Preload Siyash Logo
-const siyashLogo = new Image();
-siyashLogo.crossOrigin = 'anonymous';
-siyashLogo.src = '/static/img/LogoSiyash-02-t.png';
-siyashLogo.onload = () => { renderStudio(); };
+// Preload ambos logos Siyash (blanco para fondos oscuros, negro para fondos claros)
+const siyashLogoWhite = new Image();
+siyashLogoWhite.crossOrigin = 'anonymous';
+siyashLogoWhite.src = '/static/img/LogoSiyash-02-t.png';
+siyashLogoWhite.onload = () => { renderStudio(); };
+
+const siyashLogoDark = new Image();
+siyashLogoDark.crossOrigin = 'anonymous';
+siyashLogoDark.src = '/static/img/LogoSiyash-01-t.png';
+siyashLogoDark.onload = () => { renderStudio(); };
 
 // Preload Imagen del Perfume
 let productBottleImg = new Image();
@@ -297,7 +384,113 @@ if (currentProduct && currentProduct.imagen) {
   productBottleImg.onerror = () => { renderStudio(); };
 }
 
-// 1. Selector de Formato (Post vs Story)
+function getSelectedCouponObj() {
+  const code = (document.getElementById('selected_coupon').value || '').trim().toUpperCase();
+  if (!code) return null;
+  return availableCoupons.find(c => (c.codigo || '').toUpperCase() === code) || null;
+}
+
+function getPricingState() {
+  const compareActive = document.getElementById('enable_price_compare').checked;
+  const curInputVal = parseInt(document.getElementById('compare_current_price').value || '0', 10) || 0;
+  const oldInputVal = parseInt(document.getElementById('compare_old_price').value || '0', 10) || 0;
+  const defaultPrice = currentProduct ? (parseInt(currentProduct.precio_venta || 0, 10) || 0) : 0;
+  const currentPrice = compareActive && curInputVal > 0 ? curInputVal : defaultPrice;
+  const oldPrice = compareActive ? oldInputVal : 0;
+  const coupon = getSelectedCouponObj();
+  return { compareActive, currentPrice, oldPrice, coupon };
+}
+
+function syncProductPriceDefaults(product) {
+  if (!product) return;
+  const pVenta = parseInt(product.precio_venta || 0, 10) || 0;
+  const pOrig = parseInt(product.precio_original || 0, 10) || 0;
+  const pRetail = parseInt(product.precio_retail_ref || 0, 10) || 0;
+
+  document.getElementById('compare_current_price').value = pVenta || '';
+  if (pOrig > pVenta) {
+    document.getElementById('compare_old_price').value = pOrig;
+  } else if (pRetail > pVenta) {
+    document.getElementById('compare_old_price').value = pRetail;
+  } else if (pVenta > 0) {
+    document.getElementById('compare_old_price').value = Math.round((pVenta * 1.2) / 1000) * 1000 - 10;
+  } else {
+    document.getElementById('compare_old_price').value = '';
+  }
+
+  const btnPromo = document.getElementById('btn_quick_promo');
+  const btnRetail = document.getElementById('btn_quick_retail');
+  if (btnPromo) btnPromo.classList.toggle('hidden', !(pOrig > pVenta));
+  if (btnRetail) btnRetail.classList.toggle('hidden', !(pRetail > pVenta));
+  updatePricingSummaryUI();
+}
+
+function applyQuickCompare(mode) {
+  if (!currentProduct) return;
+  const pVenta = parseInt(document.getElementById('compare_current_price').value || currentProduct.precio_venta || 0, 10) || 0;
+  const pOrig = parseInt(currentProduct.precio_original || 0, 10) || 0;
+  const pRetail = parseInt(currentProduct.precio_retail_ref || 0, 10) || 0;
+
+  if (mode === 'promo' && pOrig > pVenta) {
+    document.getElementById('compare_old_price').value = pOrig;
+    document.getElementById('compare_current_price').value = parseInt(currentProduct.precio_venta || 0, 10) || pVenta;
+  } else if (mode === 'retail' && pRetail > pVenta) {
+    document.getElementById('compare_old_price').value = pRetail;
+  } else if (typeof mode === 'number' && pVenta > 0) {
+    // mode = discount percentage (e.g. 20 means current is 20% off oldPrice)
+    const oldCalc = Math.round((pVenta / (1 - mode / 100)) / 1000) * 1000 - 10;
+    document.getElementById('compare_old_price').value = Math.max(pVenta + 1000, oldCalc);
+  }
+  document.getElementById('enable_price_compare').checked = true;
+  document.getElementById('price_compare_fields').classList.remove('hidden');
+  onPricingControlChange();
+}
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function updatePricingSummaryUI() {
+  const { compareActive, currentPrice, oldPrice, coupon } = getPricingState();
+  const fieldsBox = document.getElementById('price_compare_fields');
+  fieldsBox.classList.toggle('hidden', !compareActive);
+
+  const summary = document.getElementById('pricing_live_summary');
+  if (!compareActive && !coupon) {
+    summary.classList.add('hidden');
+    return;
+  }
+  summary.classList.remove('hidden');
+  const lines = [];
+  if (compareActive && oldPrice > currentPrice && currentPrice > 0) {
+    const diff = oldPrice - currentPrice;
+    const pct = Math.round((diff / oldPrice) * 100);
+    lines.push(`<div>Comparativa: <span class="line-through text-slate-400">${escapeHtml(SE.formatCLP(oldPrice))}</span> → <strong class="text-slate-900">${escapeHtml(SE.formatCLP(currentPrice))}</strong> <span class="text-emerald-700 font-semibold">(-${pct}%)</span></div>`);
+  } else if (compareActive) {
+    lines.push(`<div class="text-amber-700">Ingresa un precio "Sin descuento" mayor al actual para mostrar la comparativa.</div>`);
+  }
+  if (coupon) {
+    const calc = SE.computeCouponDiscount(currentPrice, coupon);
+    lines.push(`<div>Cupón <strong class="font-mono text-slate-900">${escapeHtml(coupon.codigo)}</strong> (${escapeHtml(calc.label)}): precio final <strong class="text-emerald-700">${escapeHtml(SE.formatCLP(calc.finalPrice))}</strong></div>`);
+    if (calc.belowMin) {
+      lines.push(`<div class="text-amber-700">Aviso: el cupón exige compra mínima de ${escapeHtml(SE.formatCLP(calc.minCompra))} (igual se muestra en la gráfica).</div>`);
+    }
+  }
+  summary.innerHTML = lines.join('');
+}
+
+function onPricingControlChange() {
+  updatePricingSummaryUI();
+  renderStudio();
+  clearTimeout(captionDebounceTimer);
+  captionDebounceTimer = setTimeout(() => { regenerarCopy(); }, 280);
+}
+
 function setStudioFormat(fmt) {
   currentFormat = fmt;
   const btnPost = document.getElementById('btn-post');
@@ -316,30 +509,38 @@ function setStudioFormat(fmt) {
   renderStudio();
 }
 
-// 2. Buscador de Perfumes
 function filterProducts() {
   const q = (document.getElementById('product_search').value || '').toLowerCase().trim();
-  const items = document.querySelectorAll('.product-item');
-  items.forEach(el => {
+  document.querySelectorAll('.product-item').forEach(el => {
     const text = el.getAttribute('data-search') || '';
-    if (!q || text.includes(q)) {
-      el.style.display = 'flex';
-    } else {
-      el.style.display = 'none';
-    }
+    el.style.display = (!q || text.includes(q)) ? 'flex' : 'none';
   });
 }
 
-// 3. Selección de Producto
+function buildCaptionQueryParams() {
+  const handle = document.getElementById('insta_handle').value || 'siyash.cl';
+  const { compareActive, currentPrice, oldPrice, coupon } = getPricingState();
+  const params = new URLSearchParams({ handle });
+  if (compareActive) {
+    params.set('compare', '1');
+    if (oldPrice > 0) params.set('old_price', String(oldPrice));
+    if (currentPrice > 0) params.set('current_price', String(currentPrice));
+  }
+  if (coupon && coupon.codigo) {
+    params.set('coupon', coupon.codigo);
+  }
+  return params.toString();
+}
+
 async function selectProduct(sku) {
   document.querySelectorAll('.product-item').forEach(el => {
     el.classList.remove('bg-slate-900', 'text-white', 'font-medium');
     const pBrand = el.querySelector('p:nth-child(1)');
     const pName = el.querySelector('p:nth-child(2)');
-    const pPrice = el.querySelector('p:nth-child(3)');
+    const pPrice = el.querySelector('div > p');
     if (pBrand) pBrand.className = 'text-[9px] uppercase tracking-widest text-slate-400 truncate';
     if (pName) pName.className = 'text-xs text-slate-900 truncate leading-tight';
-    if (pPrice) pPrice.className = 'text-[11px] font-semibold text-slate-700 mt-0.5';
+    if (pPrice) pPrice.className = 'text-[11px] font-semibold text-slate-700';
   });
 
   const selectedEl = document.getElementById('item-' + sku);
@@ -347,20 +548,26 @@ async function selectProduct(sku) {
     selectedEl.classList.add('bg-slate-900', 'text-white', 'font-medium');
     const pBrand = selectedEl.querySelector('p:nth-child(1)');
     const pName = selectedEl.querySelector('p:nth-child(2)');
-    const pPrice = selectedEl.querySelector('p:nth-child(3)');
+    const pPrice = selectedEl.querySelector('div > p');
     if (pBrand) pBrand.className = 'text-[9px] uppercase tracking-widest text-slate-300 truncate';
     if (pName) pName.className = 'text-xs text-white font-serif truncate leading-tight';
-    if (pPrice) pPrice.className = 'text-[11px] font-semibold text-emerald-400 mt-0.5';
+    if (pPrice) pPrice.className = 'text-[11px] font-semibold text-emerald-400';
   }
 
-  const handle = document.getElementById('insta_handle').value || 'siyash.cl';
   try {
-    const res = await fetch(`/api/marketing/product/${sku}?handle=${encodeURIComponent(handle)}`);
+    const res = await fetch(`/api/marketing/product/${encodeURIComponent(sku)}?${buildCaptionQueryParams()}`);
     const data = await res.json();
     if (data.ok && data.product) {
       currentProduct = data.product;
-      document.getElementById('instagram_caption').value = data.caption;
-      
+      syncProductPriceDefaults(currentProduct);
+      // Re-fetch caption if compare is active with the newly populated old price
+      const { compareActive } = getPricingState();
+      if (compareActive) {
+        regenerarCopy();
+      } else {
+        document.getElementById('instagram_caption').value = data.caption;
+      }
+
       if (currentProduct.imagen) {
         productBottleImg = new Image();
         productBottleImg.crossOrigin = 'anonymous';
@@ -376,19 +583,16 @@ async function selectProduct(sku) {
   }
 }
 
-// 4. Actualizar Handle y Copy
 function updateHandleAndCopy() {
   if (!currentProduct || !currentProduct.sku) return;
   regenerarCopy();
   renderStudio();
 }
 
-// 5. Regenerar Copy desde Servidor
 async function regenerarCopy() {
   if (!currentProduct || !currentProduct.sku) return;
-  const handle = document.getElementById('insta_handle').value || 'siyash.cl';
   try {
-    const res = await fetch(`/api/marketing/product/${currentProduct.sku}?handle=${encodeURIComponent(handle)}`);
+    const res = await fetch(`/api/marketing/product/${encodeURIComponent(currentProduct.sku)}?${buildCaptionQueryParams()}`);
     const data = await res.json();
     if (data.ok && data.caption) {
       document.getElementById('instagram_caption').value = data.caption;
@@ -398,7 +602,6 @@ async function regenerarCopy() {
   }
 }
 
-// 6. Copiar Descripción con Feedback Visual
 function copiarTextoPortapapeles() {
   const textarea = document.getElementById('instagram_caption');
   textarea.select();
@@ -406,10 +609,8 @@ function copiarTextoPortapapeles() {
     const btn = document.getElementById('btn-copy');
     const label = document.getElementById('btn-copy-label');
     const originalText = label.innerText;
-    
     btn.className = 'w-full py-3 px-4 bg-emerald-700 text-white text-xs font-semibold rounded-lg shadow-md flex items-center justify-center gap-2 transition-all';
     label.innerText = '¡Descripción Copiada con Éxito!';
-    
     setTimeout(() => {
       btn.className = 'w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg shadow-sm flex items-center justify-center gap-2 transition-all';
       label.innerText = originalText;
@@ -417,24 +618,20 @@ function copiarTextoPortapapeles() {
   });
 }
 
-// 7. Descargar PNG en Alta Resolución (1080p exacto)
 function descargarImagenPNG() {
   const sku = (currentProduct && currentProduct.sku) ? currentProduct.sku : 'siyash';
+  const layout = document.getElementById('studio_layout').value || 'atelier';
   try {
     const link = document.createElement('a');
-    link.download = `siyash-editorial-${sku}-${currentFormat}.png`;
+    link.download = `siyash-${layout}-${sku}-${currentFormat}.png`;
     link.href = canvas.toDataURL('image/png', 1.0);
     link.click();
   } catch (err) {
-    console.error('Error al generar enlace de descarga directa:', err);
-    alert('Aviso del navegador: Si la imagen externa tiene protección CORS, puedes guardar la pieza directamente haciendo clic derecho sobre el lienzo y seleccionando "Guardar imagen como...".');
+    alert('Aviso del navegador: Si la imagen externa tiene protección CORS, haz clic derecho sobre el lienzo y selecciona "Guardar imagen como...".');
   }
 }
 
-// 8. Modal Instagram Bot
-function abrirModalInstagram() {
-  document.getElementById('modal_instagram').classList.remove('hidden');
-}
+function abrirModalInstagram() { document.getElementById('modal_instagram').classList.remove('hidden'); }
 function cerrarModalInstagram() {
   document.getElementById('modal_instagram').classList.add('hidden');
   const statusEl = document.getElementById('bot_status');
@@ -449,41 +646,23 @@ async function ejecutarBotInstagram(e) {
   const u = document.getElementById('insta_user').value.trim();
   const p = document.getElementById('insta_pass').value.trim();
   const caption = document.getElementById('instagram_caption').value;
-
   btn.disabled = true;
-  btn.innerHTML = `
-    <svg class="animate-spin -ml-1 mr-2 h-4 w-4 text-white" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
-    Conectando...
-  `;
+  btn.innerText = 'Conectando...';
   statusEl.className = 'hidden';
-
   try {
     const res = await fetch('/api/marketing/publish-instagram', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        username: u,
-        password: p,
-        caption: caption,
-        sku: currentProduct ? currentProduct.sku : ''
-      })
+      body: JSON.stringify({ username: u, password: p, caption: caption, sku: currentProduct ? currentProduct.sku : '' })
     });
     const data = await res.json();
-    
     if (data.ok) {
       statusEl.className = 'text-xs p-3 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 block';
-      statusEl.innerHTML = `<b>¡Éxito!</b> ${data.message}`;
+      statusEl.textContent = '¡Éxito! ' + (data.message || '');
     } else {
       statusEl.className = 'text-xs p-3 rounded-lg bg-slate-50 text-slate-800 border border-slate-200 block leading-relaxed';
-      statusEl.innerHTML = `
-        <p class="font-bold text-slate-900 mb-1">Aviso de Seguridad de Meta:</p>
-        <p class="mb-2 text-slate-600">${data.error}</p>
-        <div class="flex gap-2 mt-2">
-          <button type="button" onclick="descargarImagenPNG(); copiarTextoPortapapeles(); window.open('https://business.facebook.com/latest/composer', '_blank');" class="py-1.5 px-3 bg-slate-900 text-white rounded text-[11px] font-semibold hover:bg-black transition-colors">
-            Descargar Imagen + Abrir Meta Composer
-          </button>
-        </div>
-      `;
+      statusEl.innerHTML = `<p class="font-bold text-slate-900 mb-1">Aviso de Seguridad de Meta:</p><p class="mb-2 text-slate-600"></p><button type="button" onclick="descargarImagenPNG(); copiarTextoPortapapeles(); window.open('https://business.facebook.com/latest/composer', '_blank');" class="py-1.5 px-3 bg-slate-900 text-white rounded text-[11px] font-semibold hover:bg-black transition-colors">Descargar Imagen + Abrir Meta Composer</button>`;
+      statusEl.querySelector('p.mb-2').textContent = data.error || '';
     }
   } catch (err) {
     statusEl.className = 'text-xs p-3 rounded-lg bg-rose-50 text-rose-800 border border-rose-200 block';
@@ -495,579 +674,478 @@ async function ejecutarBotInstagram(e) {
 }
 
 // ============================================================================
-// 9. MOTOR GRÁFICO EDITORIAL DE ALTA COSTURA (1080p ULTRA HD)
+// MOTOR EDITORIAL DE 5 COMPOSICIONES (1080×1080 POST & 1080×1920 STORY)
 // ============================================================================
 
 function cleanFragranceTitle(name, brand) {
   if (!name) return 'Fragancia Exclusiva';
-  let clean = name.trim();
-  
-  // 1. Quitar prefijo "Perfume "
-  clean = clean.replace(/^perfume\s+/i, '');
-  
-  // 2. Quitar marca si está al inicio
+  let clean = name.trim().replace(/^perfume\s+/i, '');
   if (brand && clean.toLowerCase().startsWith(brand.toLowerCase())) {
     clean = clean.substring(brand.length).trim();
   }
-  
-  // 3. Quitar sufijo "de [Marca]" o "para [Hombre/Mujer]"
   clean = clean.replace(/\s+(de|by)\s+[A-Za-z0-9\s]+$/i, '');
   clean = clean.replace(/\s+para\s+(hombre|mujer|unisex).*$/i, '');
-  
-  // 4. Quitar concentraciones y formatos redundantes
   clean = clean.replace(/\b(edp|edt|edc|extrait|parfum|eau de parfum|eau de toilette|cologne)\b.*/i, '').trim();
   clean = clean.replace(/\b\d+\s*ml\b.*/i, '').trim();
   clean = clean.replace(/\b(hombre|mujer|unisex)\b.*/i, '').trim();
-  
-  // 5. Limpieza de caracteres residuales
   clean = clean.replace(/[-–,:\s]+$/, '').trim();
-  
   return clean || name;
 }
 
-function drawStudioCard(ctx, x, y, w, h, r) {
-  ctx.beginPath();
-  if (ctx.roundRect) {
-    ctx.roundRect(x, y, w, h, r);
+function detectConcentration(name) {
+  const n = (name || '').toLowerCase();
+  if (n.includes('extrait')) return 'EXTRAIT DE PARFUM';
+  if (n.includes('edt') || n.includes('toilette')) return 'EAU DE TOILETTE';
+  if (n.includes('edc') || n.includes('cologne')) return 'EAU DE COLOGNE';
+  if (n.includes('parfum') && !n.includes('eau de parfum') && !n.includes('edp')) return 'PARFUM';
+  return 'EAU DE PARFUM';
+}
+
+function drawBottleInBox(ctx, x, y, w, h, p, mode, archClip) {
+  const isPasse = (mode === 'passepartout');
+  ctx.save();
+  if (isPasse) {
+    ctx.save();
+    ctx.shadowColor = p.isLight ? 'rgba(0,0,0,0.12)' : 'rgba(0,0,0,0.52)';
+    ctx.shadowBlur = 34;
+    ctx.shadowOffsetY = 14;
+    ctx.fillStyle = '#FFFFFF';
+    if (archClip) SE.drawArchPath(ctx, x, y, w, h);
+    else SE.drawRoundedRect(ctx, x, y, w, h, 8);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.strokeStyle = p.cardBorder;
+    ctx.lineWidth = 1;
+    if (archClip) SE.drawArchPath(ctx, x, y, w, h);
+    else SE.drawRoundedRect(ctx, x, y, w, h, 8);
+    ctx.stroke();
+
+    if (archClip) {
+      SE.drawArchPath(ctx, x + 1, y + 1, w - 2, h - 2);
+      ctx.clip();
+    }
   } else {
-    ctx.moveTo(x + r, y);
-    ctx.lineTo(x + w - r, y);
-    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-    ctx.lineTo(x + w, y + h - r);
-    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-    ctx.lineTo(x + r, y + h);
-    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-    ctx.lineTo(x, y + r);
-    ctx.quadraticCurveTo(x, y, x + r, y);
+    // Seamless pedestal glow
+    const ped = ctx.createRadialGradient(x + w / 2, y + h * 0.85, 16, x + w / 2, y + h * 0.85, w * 0.48);
+    ped.addColorStop(0, p.glow);
+    ped.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = ped;
+    ctx.beginPath();
+    ctx.ellipse(x + w / 2, y + h * 0.85, w * 0.48, Math.max(22, h * 0.08), 0, 0, Math.PI * 2);
+    ctx.fill();
+    if (archClip) {
+      ctx.strokeStyle = p.hairline;
+      ctx.lineWidth = 1;
+      SE.drawArchPath(ctx, x, y, w, h);
+      ctx.stroke();
+    }
   }
-  ctx.closePath();
+
+  if (productBottleImg.complete && productBottleImg.naturalWidth > 0) {
+    const padIn = isPasse ? Math.round(Math.min(w, h) * 0.075) : 10;
+    const nw = productBottleImg.naturalWidth;
+    const nh = productBottleImg.naturalHeight;
+    const sc = Math.min((w - padIn * 2) / nw, (h - padIn * 2) / nh);
+    const dw = nw * sc;
+    const dh = nh * sc;
+    const dx = x + (w - dw) / 2;
+    const dy = y + (h - dh) / 2 + (archClip ? Math.round(h * 0.03) : 0);
+
+    // Subtle ground contact shadow
+    const cg = ctx.createRadialGradient(x + w / 2, dy + dh - 4, 8, x + w / 2, dy + dh - 4, dw * 0.42);
+    cg.addColorStop(0, isPasse || p.isLight ? 'rgba(0,0,0,0.22)' : 'rgba(0,0,0,0.72)');
+    cg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = cg;
+    ctx.beginPath();
+    ctx.ellipse(x + w / 2, dy + dh - 4, dw * 0.42, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.drawImage(productBottleImg, dx, dy, dw, dh);
+  }
+  ctx.restore();
+}
+
+function drawLogoMark(ctx, centerX, centerY, logoH, p, typo, align) {
+  const logoImg = p.isLight ? siyashLogoDark : siyashLogoWhite;
+  if (logoImg.complete && logoImg.naturalWidth > 0) {
+    const logoW = (logoImg.naturalWidth / logoImg.naturalHeight) * logoH;
+    let dx = centerX - logoW / 2;
+    if (align === 'left') dx = centerX;
+    else if (align === 'right') dx = centerX - logoW;
+    ctx.drawImage(logoImg, dx, centerY - logoH / 2, logoW, logoH);
+  } else {
+    ctx.fillStyle = p.title;
+    ctx.font = `500 ${Math.round(logoH * 0.62)}px ${typo.display}`;
+    SE.drawTrackedTextAligned(ctx, 'SIYASH', centerX, centerY + Math.round(logoH * 0.2), 10, align || 'center');
+  }
 }
 
 function renderStudio() {
   const width = 1080;
-  const height = currentFormat === 'post' ? 1080 : 1920;
-
-  // Resolución nativa exacta 1080p
+  const isPost = (currentFormat === 'post');
+  const height = isPost ? 1080 : 1920;
   canvas.width = width;
   canvas.height = height;
 
-  const theme = document.getElementById('studio_theme').value || 'obsidian';
+  const layout = document.getElementById('studio_layout').value || 'atelier';
+  const themeKey = document.getElementById('studio_theme').value || 'noir';
+  const typoKey = document.getElementById('studio_typo').value || 'signature';
   const priceStyle = document.getElementById('price_style').value || 'sculpted';
-  const displayStyle = (document.getElementById('display_style') ? document.getElementById('display_style').value : 'passepartout');
+  const displayStyle = document.getElementById('display_style').value || 'passepartout';
   const frameStyle = document.getElementById('frame_style').value || 'double';
-  const handle = document.getElementById('insta_handle').value || 'siyash.cl';
+  const handle = (document.getElementById('insta_handle').value || 'siyash.cl').replace('@', '').trim().toUpperCase();
 
-  // Configuración de Paletas de Lujo Editorial Siyash
-  let bgGradCenter = '#181613';
-  let bgGradEdge = '#070605';
-  let accentColor = '#D4AF37'; // Oro real
-  let titleColor = '#FFFFFF';
-  let brandColor = '#EEDB98';
-  let priceColor = '#F5E6B8';
-  let descColor = '#9E9789';
-  let frameColor = 'rgba(212, 175, 55, 0.28)';
-  let glowColor = 'rgba(212, 175, 55, 0.15)';
-  let cardBorder = 'rgba(212, 175, 55, 0.35)';
+  const p = SE.getPalette(themeKey);
+  const typo = SE.getTypography(typoKey);
+  const pricing = getPricingState();
 
-  if (theme === 'noir') {
-    bgGradCenter = '#121215';
-    bgGradEdge = '#040405';
-    accentColor = '#FFFFFF';
-    titleColor = '#FFFFFF';
-    brandColor = '#D1D5DB';
-    priceColor = '#FFFFFF';
-    descColor = '#9CA3AF';
-    frameColor = 'rgba(255, 255, 255, 0.20)';
-    glowColor = 'rgba(255, 255, 255, 0.08)';
-    cardBorder = 'rgba(255, 255, 255, 0.22)';
-  } else if (theme === 'sapphire') {
-    bgGradCenter = '#0B1320';
-    bgGradEdge = '#03060C';
-    accentColor = '#E5C77A';
-    titleColor = '#FFFFFF';
-    brandColor = '#E5C77A';
-    priceColor = '#F4DB96';
-    descColor = '#94A3B8';
-    frameColor = 'rgba(229, 199, 122, 0.28)';
-    glowColor = 'rgba(56, 102, 189, 0.18)';
-    cardBorder = 'rgba(229, 199, 122, 0.32)';
-  } else if (theme === 'ruby') {
-    bgGradCenter = '#1E0A12';
-    bgGradEdge = '#070204';
-    accentColor = '#E8C97E';
-    titleColor = '#FFFFFF';
-    brandColor = '#E8C97E';
-    priceColor = '#F6DEA2';
-    descColor = '#B89CA4';
-    frameColor = 'rgba(232, 201, 126, 0.28)';
-    glowColor = 'rgba(168, 32, 70, 0.18)';
-    cardBorder = 'rgba(232, 201, 126, 0.32)';
-  } else if (theme === 'ivory') {
-    bgGradCenter = '#FFFFFF';
-    bgGradEdge = '#F4F1EA';
-    accentColor = '#000000';
-    titleColor = '#0A0A0A';
-    brandColor = '#374151';
-    priceColor = '#000000';
-    descColor = '#6B7280';
-    frameColor = 'rgba(0, 0, 0, 0.14)';
-    glowColor = 'rgba(0, 0, 0, 0.04)';
-    cardBorder = 'rgba(0, 0, 0, 0.10)';
-  }
-
-  // 1. Fondo Editorial con Iluminación de Estudio Fotográfico
-  const bgGrad = ctx.createRadialGradient(
-    width / 2, 
-    currentFormat === 'post' ? 380 : 540, 
-    80, 
-    width / 2, 
-    currentFormat === 'post' ? 540 : 960, 
-    width * 0.85
-  );
-  bgGrad.addColorStop(0, bgGradCenter);
-  bgGrad.addColorStop(1, bgGradEdge);
-  ctx.fillStyle = bgGrad;
-  ctx.fillRect(0, 0, width, height);
-
-  // 2. Encuadre Editorial de Galería
-  const pad = currentFormat === 'post' ? 48 : 64;
-  if (frameStyle === 'double') {
-    ctx.strokeStyle = frameColor;
-    ctx.lineWidth = 1.2;
-    ctx.strokeRect(pad, pad, width - (pad * 2), height - (pad * 2));
-
-    const innerPad = pad + (currentFormat === 'post' ? 14 : 18);
-    ctx.strokeStyle = (theme === 'ivory') ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.07)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(innerPad, innerPad, width - (innerPad * 2), height - (innerPad * 2));
-  } else if (frameStyle === 'single') {
-    ctx.strokeStyle = frameColor;
-    ctx.lineWidth = 1.2;
-    ctx.strokeRect(pad, pad, width - (pad * 2), height - (pad * 2));
-  }
-
-  // 3. Header de Marca (Logo Siyash & Subtítulo Editorial)
-  const headerY = currentFormat === 'post' ? 96 : 150;
-  const logoH = currentFormat === 'post' ? 50 : 70;
-
-  if (siyashLogo.complete && siyashLogo.naturalWidth > 0) {
-    const logoW = (siyashLogo.naturalWidth / siyashLogo.naturalHeight) * logoH;
-    ctx.drawImage(siyashLogo, (width - logoW) / 2, headerY - (logoH / 2), logoW, logoH);
-  } else {
-    ctx.textAlign = 'center';
-    ctx.font = '600 32px "Cinzel", "Cormorant Garamond", Georgia, serif';
-    ctx.fillStyle = titleColor;
-    ctx.fillText('S I Y A S H', width / 2, headerY + 8);
-  }
-
-  // Sub-header
-  const subHeaderY = headerY + (logoH / 2) + (currentFormat === 'post' ? 18 : 22);
-  ctx.textAlign = 'center';
-  ctx.font = '500 12px "Jost", "Montserrat", sans-serif';
-  ctx.fillStyle = descColor;
-  if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '6px';
-  ctx.fillText('HAUTE PARFUMERIE · SANTIAGO', width / 2, subHeaderY);
-  if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '0px';
-
-  // Separador Hairline
-  const sepY = subHeaderY + (currentFormat === 'post' ? 16 : 22);
-  ctx.strokeStyle = frameColor;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(width / 2 - 30, sepY);
-  ctx.lineTo(width / 2 + 30, sepY);
-  ctx.stroke();
-
-  // 4. Vitrina de Galería & Botella del Perfume
-  const isDark = theme !== 'ivory';
-  const usePassepartout = (displayStyle === 'passepartout' && isDark);
-
-  if (currentFormat === 'post') {
-    // FORMATO POST (1080x1080)
-    const cardW = 440;
-    const cardH = 430;
-    const cardX = (width - cardW) / 2;
-    const cardY = 195;
-
-    if (usePassepartout) {
-      ctx.save();
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.50)';
-      ctx.shadowBlur = 35;
-      ctx.shadowOffsetY = 14;
-      ctx.fillStyle = '#FFFFFF';
-      drawStudioCard(ctx, cardX, cardY, cardW, cardH, 16);
-      ctx.fill();
-      ctx.restore();
-
-      ctx.strokeStyle = cardBorder;
-      ctx.lineWidth = 1;
-      drawStudioCard(ctx, cardX, cardY, cardW, cardH, 16);
-      ctx.stroke();
-
-      if (productBottleImg.complete && productBottleImg.naturalWidth > 0) {
-        const nw = productBottleImg.naturalWidth;
-        const nh = productBottleImg.naturalHeight;
-        const innerPad = 22;
-        const maxW = cardW - (innerPad * 2);
-        const maxH = cardH - (innerPad * 2);
-        const scale = Math.min(maxW / nw, maxH / nh);
-        const dw = nw * scale;
-        const dh = nh * scale;
-        const dx = cardX + (cardW - dw) / 2;
-        const dy = cardY + (cardH - dh) / 2;
-
-        ctx.save();
-        const contactG = ctx.createRadialGradient(cardX + cardW / 2, dy + dh - 4, 10, cardX + cardW / 2, dy + dh - 4, dw * 0.42);
-        contactG.addColorStop(0, 'rgba(0,0,0,0.25)');
-        contactG.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = contactG;
-        ctx.beginPath();
-        ctx.ellipse(cardX + cardW / 2, dy + dh - 4, dw * 0.42, 10, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-
-        ctx.drawImage(productBottleImg, dx, dy, dw, dh);
-      }
-    } else {
-      const maxW = 460;
-      const maxH = 430;
-      const centerY = 410;
-
-      const pedestal = ctx.createRadialGradient(width / 2, centerY + (maxH * 0.35), 20, width / 2, centerY + (maxH * 0.35), 240);
-      pedestal.addColorStop(0, glowColor);
-      pedestal.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = pedestal;
-      ctx.beginPath();
-      ctx.ellipse(width / 2, centerY + (maxH * 0.35), 240, 40, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (productBottleImg.complete && productBottleImg.naturalWidth > 0) {
-        const nw = productBottleImg.naturalWidth;
-        const nh = productBottleImg.naturalHeight;
-        const scale = Math.min(maxW / nw, maxH / nh);
-        const dw = nw * scale;
-        const dh = nh * scale;
-        const dx = (width - dw) / 2;
-        const dy = centerY - (dh / 2);
-
-        ctx.save();
-        const contactG = ctx.createRadialGradient(width / 2, dy + dh - 6, 10, width / 2, dy + dh - 6, dw * 0.45);
-        contactG.addColorStop(0, (theme === 'ivory') ? 'rgba(0,0,0,0.35)' : 'rgba(0,0,0,0.85)');
-        contactG.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = contactG;
-        ctx.beginPath();
-        ctx.ellipse(width / 2, dy + dh - 6, dw * 0.45, 14, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-
-        ctx.drawImage(productBottleImg, dx, dy, dw, dh);
-      }
-    }
-  } else {
-    // FORMATO STORY (1080x1920)
-    const cardW = 660;
-    const cardH = 760;
-    const cardX = (width - cardW) / 2;
-    const cardY = 280;
-
-    if (usePassepartout) {
-      ctx.save();
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
-      ctx.shadowBlur = 45;
-      ctx.shadowOffsetY = 20;
-      ctx.fillStyle = '#FFFFFF';
-      drawStudioCard(ctx, cardX, cardY, cardW, cardH, 20);
-      ctx.fill();
-      ctx.restore();
-
-      ctx.strokeStyle = cardBorder;
-      ctx.lineWidth = 1;
-      drawStudioCard(ctx, cardX, cardY, cardW, cardH, 20);
-      ctx.stroke();
-
-      if (productBottleImg.complete && productBottleImg.naturalWidth > 0) {
-        const nw = productBottleImg.naturalWidth;
-        const nh = productBottleImg.naturalHeight;
-        const innerPad = 32;
-        const maxW = cardW - (innerPad * 2);
-        const maxH = cardH - (innerPad * 2);
-        const scale = Math.min(maxW / nw, maxH / nh);
-        const dw = nw * scale;
-        const dh = nh * scale;
-        const dx = cardX + (cardW - dw) / 2;
-        const dy = cardY + (cardH - dh) / 2;
-
-        ctx.save();
-        const contactG = ctx.createRadialGradient(cardX + cardW / 2, dy + dh - 6, 15, cardX + cardW / 2, dy + dh - 6, dw * 0.42);
-        contactG.addColorStop(0, 'rgba(0,0,0,0.28)');
-        contactG.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = contactG;
-        ctx.beginPath();
-        ctx.ellipse(cardX + cardW / 2, dy + dh - 6, dw * 0.42, 14, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-
-        ctx.drawImage(productBottleImg, dx, dy, dw, dh);
-      }
-    } else {
-      const maxW = 620;
-      const maxH = 720;
-      const centerY = 660;
-
-      const pedestal = ctx.createRadialGradient(width / 2, centerY + (maxH * 0.35), 30, width / 2, centerY + (maxH * 0.35), 320);
-      pedestal.addColorStop(0, glowColor);
-      pedestal.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = pedestal;
-      ctx.beginPath();
-      ctx.ellipse(width / 2, centerY + (maxH * 0.35), 320, 55, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (productBottleImg.complete && productBottleImg.naturalWidth > 0) {
-        const nw = productBottleImg.naturalWidth;
-        const nh = productBottleImg.naturalHeight;
-        const scale = Math.min(maxW / nw, maxH / nh);
-        const dw = nw * scale;
-        const dh = nh * scale;
-        const dx = (width - dw) / 2;
-        const dy = centerY - (dh / 2);
-
-        ctx.save();
-        const contactG = ctx.createRadialGradient(width / 2, dy + dh - 8, 15, width / 2, dy + dh - 8, dw * 0.45);
-        contactG.addColorStop(0, (theme === 'ivory') ? 'rgba(0,0,0,0.35)' : 'rgba(0,0,0,0.85)');
-        contactG.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = contactG;
-        ctx.beginPath();
-        ctx.ellipse(width / 2, dy + dh - 8, dw * 0.45, 18, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-
-        ctx.drawImage(productBottleImg, dx, dy, dw, dh);
-      }
-    }
-  }
-
-  // 5. BLOQUE TIPOGRÁFICO EDITORIAL (ZONAS RÍGIDAS ANTI-COLISIÓN)
   const marca = (currentProduct && currentProduct.linea ? currentProduct.linea : 'SIYASH').toUpperCase();
   const rawNombre = (currentProduct && currentProduct.nombre ? currentProduct.nombre : 'Fragancia Exclusiva');
   const cleanedTitle = cleanFragranceTitle(rawNombre, marca);
-  const precioVal = currentProduct && currentProduct.precio_venta 
-    ? `$${Number(currentProduct.precio_venta).toLocaleString('es-CL')}` 
-    : '';
-  const rawFormato = currentProduct && currentProduct.formato ? currentProduct.formato : '100 ML';
-  const seguroFormato = (!rawFormato || rawFormato.toLowerCase() === 'regular') ? '100 ML' : rawFormato;
+  const rawFormato = (currentProduct && currentProduct.formato) ? currentProduct.formato : '100 ML';
+  const formato = (!rawFormato || rawFormato.toLowerCase() === 'regular') ? '100 ML' : rawFormato.toUpperCase();
+  const conc = detectConcentration(rawNombre);
+  const family = (currentProduct && currentProduct.aroma_family) ? currentProduct.aroma_family.toUpperCase() : 'HAUTE PARFUMERIE';
 
-  if (currentFormat === 'post') {
-    // ------------------ POST CUADRADO (1080 x 1080) ------------------
-    // A. MARCA / MAISON
-    const brandY = 665;
-    ctx.textAlign = 'center';
-    ctx.font = '600 15px "Jost", "Montserrat", sans-serif';
-    ctx.fillStyle = brandColor;
-    if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '7px';
-    ctx.fillText(marca, width / 2, brandY);
-    if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '0px';
+  const hasExtraPromo = (pricing.compareActive && pricing.oldPrice > pricing.currentPrice) || Boolean(pricing.coupon);
+  const hasBothPromo = (pricing.compareActive && pricing.oldPrice > pricing.currentPrice) && Boolean(pricing.coupon);
 
-    // B. NOMBRE DE LA FRAGANCIA (Diseño Editorial Limpio)
-    const titleFontSize = 38;
-    ctx.font = `400 ${titleFontSize}px "Cormorant Garamond", Georgia, serif`;
-    ctx.fillStyle = titleColor;
+  // 1. Backdrop
+  SE.drawBackdrop(ctx, width, height, p, isPost);
 
-    const maxTitleW = 760;
-    let words = cleanedTitle.split(' ');
-    let lines = [];
-    let curLine = '';
-    for (let w of words) {
-      let testLine = curLine ? (curLine + ' ' + w) : w;
-      if (ctx.measureText(testLine).width > maxTitleW) {
-        if (curLine) lines.push(curLine);
-        curLine = w;
-      } else {
-        curLine = testLine;
-      }
-    }
-    if (curLine) lines.push(curLine);
-    if (lines.length > 2) {
-      lines = [lines[0], lines[1] + '...'];
-    }
+  // --------------------------------------------------------------------------
+  // LAYOUT 2: VOGUE SPLIT (Editorial Asimétrico)
+  // --------------------------------------------------------------------------
+  if (layout === 'vogue_split') {
+    const pad = isPost ? 42 : 56;
+    if (isPost) {
+      // Left 46% contrasting studio panel + Right 54% editorial typography
+      ctx.fillStyle = p.isLight ? p.splitAltBg : '#FFFFFF';
+      ctx.fillRect(0, 0, Math.round(width * 0.46), height);
 
-    const titleStartY = (lines.length === 1) ? 718 : 700;
-    let lineY = titleStartY;
-    for (let l of lines) {
-      ctx.fillText(l, width / 2, lineY);
-      lineY += 42;
-    }
-
-    // C. PRECIO DE ALTA GAMA (SIN RECUADROS / TIPOGRAFÍA ESCULPIDA PURA)
-    const priceY = 824;
-    if (priceStyle === 'sculpted') {
-      ctx.font = '500 58px "Cormorant Garamond", "Cinzel", Georgia, serif';
-      ctx.fillStyle = priceColor;
-      if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '2px';
-      ctx.fillText(precioVal, width / 2, priceY);
-      if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '0px';
-    } else if (priceStyle === 'haute') {
-      const priceFontSize = 48;
-      ctx.font = `500 ${priceFontSize}px "Cormorant Garamond", "Cinzel", Georgia, serif`;
-      ctx.fillStyle = priceColor;
-      if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '2px';
-      const textW = ctx.measureText(precioVal).width;
-      ctx.fillText(precioVal, width / 2, priceY);
-      if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '0px';
-
-      ctx.strokeStyle = frameColor;
+      // Architectural split divider
+      ctx.strokeStyle = p.hairline;
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo((width - textW) / 2 - 45, priceY - 14);
-      ctx.lineTo((width - textW) / 2 - 12, priceY - 14);
-      ctx.moveTo((width + textW) / 2 + 12, priceY - 14);
-      ctx.lineTo((width + textW) / 2 + 45, priceY - 14);
+      ctx.moveTo(Math.round(width * 0.46) + 0.5, 0);
+      ctx.lineTo(Math.round(width * 0.46) + 0.5, height);
       ctx.stroke();
-    } else {
-      // Minimalista Siyash
-      ctx.font = '500 44px "Jost", "Montserrat", sans-serif';
-      ctx.fillStyle = priceColor;
-      if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '3px';
-      ctx.fillText(precioVal, width / 2, priceY);
-      if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '0px';
-    }
 
-    // D. SUBTÍTULO DE FORMATO Y AUTENTICIDAD
-    const formatY = 882;
-    ctx.font = '500 13px "Jost", "Montserrat", sans-serif';
-    ctx.fillStyle = descColor;
-    if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '5px';
-    ctx.fillText(`${seguroFormato.toUpperCase()} · EAU DE PARFUM · 100% ORIGINAL`, width / 2, formatY);
-    if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '0px';
+      // Bottle on left showcase panel (clean studio light background)
+      const leftPanelPalette = SE.getPalette('ivory');
+      drawBottleInBox(ctx, 48, 120, Math.round(width * 0.46) - 96, height - 240, leftPanelPalette, 'seamless', false);
 
-    // E. SEPARADOR HAIRLINE
-    const dividerY = 932;
-    ctx.strokeStyle = frameColor;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(width / 2 - 30, dividerY);
-    ctx.lineTo(width / 2 + 30, dividerY);
-    ctx.stroke();
+      // Left corner subtle vertical caption
+      ctx.save();
+      ctx.font = `500 10px ${typo.sans}`;
+      ctx.fillStyle = 'rgba(10,10,11,0.45)';
+      SE.drawTrackedTextAligned(ctx, `${formato} · ${conc}`, Math.round(width * 0.23), height - 52, 3, 'center');
+      ctx.restore();
 
-    // F. PIE DE PÁGINA (ESPACIADO GARANTIZADO DE 53px)
-    const footerY = 985;
-    ctx.font = '400 12px "Jost", "Montserrat", sans-serif';
-    ctx.fillStyle = (theme === 'ivory') ? 'rgba(0,0,0,0.6)' : 'rgba(255,255,255,0.45)';
-    if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '4px';
-    ctx.fillText(`@${handle.replace('@','').toUpperCase()} · DESPACHO A TODO CHILE`, width / 2, footerY);
-    if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '0px';
+      // Right Editorial Column (left-aligned luxury typography)
+      const colX = Math.round(width * 0.46) + 54;
+      const colW = width - colX - 54;
 
-  } else {
-    // ------------------ STORY / REEL (1080 x 1920) ------------------
-    // A. MARCA
-    const brandY = 1120;
-    ctx.textAlign = 'center';
-    ctx.font = '600 18px "Jost", "Montserrat", sans-serif';
-    ctx.fillStyle = brandColor;
-    if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '8px';
-    ctx.fillText(marca, width / 2, brandY);
-    if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '0px';
+      drawLogoMark(ctx, colX, 118, 44, p, typo, 'left');
+      ctx.font = `400 10.5px ${typo.sans}`;
+      ctx.fillStyle = p.muted;
+      SE.drawTrackedTextAligned(ctx, 'HAUTE PARFUMERIE · SANTIAGO', colX, 166, 3.8, 'left');
 
-    // B. NOMBRE DE LA FRAGANCIA
-    const titleFontSize = 52;
-    ctx.font = `400 ${titleFontSize}px "Cormorant Garamond", Georgia, serif`;
-    ctx.fillStyle = titleColor;
-
-    const maxTitleW = 820;
-    let words = cleanedTitle.split(' ');
-    let lines = [];
-    let curLine = '';
-    for (let w of words) {
-      let testLine = curLine ? (curLine + ' ' + w) : w;
-      if (ctx.measureText(testLine).width > maxTitleW) {
-        if (curLine) lines.push(curLine);
-        curLine = w;
-      } else {
-        curLine = testLine;
-      }
-    }
-    if (curLine) lines.push(curLine);
-    if (lines.length > 2) {
-      lines = [lines[0], lines[1] + '...'];
-    }
-
-    const titleStartY = (lines.length === 1) ? 1205 : 1180;
-    let lineY = titleStartY;
-    for (let l of lines) {
-      ctx.fillText(l, width / 2, lineY);
-      lineY += 56;
-    }
-
-    // C. PRECIO DE ALTA GAMA
-    const priceY = 1375;
-    if (priceStyle === 'sculpted') {
-      ctx.font = '500 76px "Cormorant Garamond", "Cinzel", Georgia, serif';
-      ctx.fillStyle = priceColor;
-      if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '2px';
-      ctx.fillText(precioVal, width / 2, priceY);
-      if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '0px';
-    } else if (priceStyle === 'haute') {
-      const priceFontSize = 64;
-      ctx.font = `500 ${priceFontSize}px "Cormorant Garamond", "Cinzel", Georgia, serif`;
-      ctx.fillStyle = priceColor;
-      if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '2px';
-      const textW = ctx.measureText(precioVal).width;
-      ctx.fillText(precioVal, width / 2, priceY);
-      if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '0px';
-
-      ctx.strokeStyle = frameColor;
+      ctx.strokeStyle = p.accentRule;
       ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo((width - textW) / 2 - 55, priceY - 18);
-      ctx.lineTo((width - textW) / 2 - 16, priceY - 18);
-      ctx.moveTo((width + textW) / 2 + 16, priceY - 18);
-      ctx.lineTo((width + textW) / 2 + 55, priceY - 18);
-      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(colX, 198); ctx.lineTo(colX + 46, 198); ctx.stroke();
+
+      ctx.font = `600 13px ${typo.sans}`;
+      ctx.fillStyle = p.kicker;
+      SE.drawTrackedTextAligned(ctx, marca, colX, 276, 5.5, 'left');
+
+      // Title
+      let tSize = 52;
+      ctx.font = `${typo.displayWeight} ${tSize}px ${typo.display}`;
+      let tLines = SE.truncateLines(SE.wrapParagraphs(ctx, cleanedTitle, colW), 3);
+      while (tLines.length > 2 && tSize > 36) {
+        tSize -= 4;
+        ctx.font = `${typo.displayWeight} ${tSize}px ${typo.display}`;
+        tLines = SE.truncateLines(SE.wrapParagraphs(ctx, cleanedTitle, colW), 3);
+      }
+      ctx.fillStyle = p.title;
+      ctx.textAlign = 'left';
+      let ty = 342;
+      for (const line of tLines) {
+        ctx.fillText(line, colX, ty);
+        ty += Math.round(tSize * 1.12);
+      }
+
+      // Olfactory family subtitle
+      ctx.font = `italic 400 20px ${typo.display}`;
+      ctx.fillStyle = p.subtitle;
+      ctx.fillText(family.charAt(0) + family.slice(1).toLowerCase(), colX, ty + 10);
+
+      // Commercial Price + Coupon Block
+      const priceStartY = Math.max(ty + 96, hasBothPromo ? 560 : 600);
+      SE.drawCommercialBlock(ctx, {
+        x: colX,
+        y: priceStartY,
+        maxWidth: colW,
+        align: 'left',
+        palette: p,
+        typo,
+        scale: 0.92,
+        currentPrice: pricing.currentPrice,
+        compareActive: pricing.compareActive,
+        oldPrice: pricing.oldPrice,
+        coupon: pricing.coupon,
+        priceStyle: priceStyle === 'haute' ? 'sculpted' : priceStyle
+      });
+
+      // Bottom Signature Footer
+      ctx.strokeStyle = p.hairline;
+      ctx.beginPath(); ctx.moveTo(colX, height - 108); ctx.lineTo(width - 54, height - 108); ctx.stroke();
+      ctx.font = `500 11px ${typo.sans}`;
+      ctx.fillStyle = p.kicker;
+      SE.drawTrackedTextAligned(ctx, `@${handle} · SIYASH.CL`, colX, height - 74, 3.2, 'left');
+      ctx.font = `400 10px ${typo.sans}`;
+      ctx.fillStyle = p.muted;
+      SE.drawTrackedTextAligned(ctx, '100% ORIGINAL SELLADO · ENVÍOS A TODO CHILE', colX, height - 50, 2.2, 'left');
+      return;
     } else {
-      ctx.font = '500 58px "Jost", "Montserrat", sans-serif';
-      ctx.fillStyle = priceColor;
-      if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '4px';
-      ctx.fillText(precioVal, width / 2, priceY);
-      if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '0px';
+      // Story 9:16 Split: Top 52% bright gallery stage + Bottom 48% dark/tinted editorial block
+      const splitY = Math.round(height * 0.52);
+      ctx.fillStyle = p.isLight ? p.splitAltBg : '#FFFFFF';
+      ctx.fillRect(0, 0, width, splitY);
+
+      const topPalette = SE.getPalette('ivory');
+      drawLogoMark(ctx, width / 2, 118, 52, topPalette, typo, 'center');
+      drawBottleInBox(ctx, 160, 195, width - 320, splitY - 245, topPalette, 'seamless', false);
+
+      ctx.strokeStyle = p.accentRule;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(0, splitY + 0.5); ctx.lineTo(width, splitY + 0.5); ctx.stroke();
+
+      let cy = splitY + 95;
+      ctx.font = `600 16px ${typo.sans}`;
+      ctx.fillStyle = p.kicker;
+      SE.drawTrackedText(ctx, marca, width / 2, cy, 7);
+
+      let tSize = 58;
+      ctx.font = `${typo.displayWeight} ${tSize}px ${typo.display}`;
+      const tLines = SE.truncateLines(SE.wrapParagraphs(ctx, cleanedTitle, 840), 2);
+      ctx.fillStyle = p.title;
+      ctx.textAlign = 'center';
+      cy += 76;
+      for (const l of tLines) {
+        ctx.fillText(l, width / 2, cy);
+        cy += Math.round(tSize * 1.14);
+      }
+
+      ctx.font = `500 13px ${typo.sans}`;
+      ctx.fillStyle = p.muted;
+      SE.drawTrackedText(ctx, `${formato} · ${conc} · ${family}`, width / 2, cy + 8, 4.2);
+
+      const pStart = cy + (hasBothPromo ? 88 : 110);
+      SE.drawCommercialBlock(ctx, {
+        x: width / 2,
+        y: pStart,
+        maxWidth: 820,
+        align: 'center',
+        palette: p,
+        typo,
+        scale: 1.15,
+        currentPrice: pricing.currentPrice,
+        compareActive: pricing.compareActive,
+        oldPrice: pricing.oldPrice,
+        coupon: pricing.coupon,
+        priceStyle
+      });
+
+      ctx.strokeStyle = p.hairline;
+      ctx.beginPath(); ctx.moveTo(140, height - 150); ctx.lineTo(width - 140, height - 150); ctx.stroke();
+      ctx.font = `500 13.5px ${typo.sans}`;
+      ctx.fillStyle = p.kicker;
+      SE.drawTrackedText(ctx, `SIYASH.CL   ·   @${handle}   ·   ENVÍOS A TODO CHILE`, width / 2, height - 102, 3.8);
+      return;
     }
-
-    // D. FORMATO Y AUTENTICIDAD
-    const formatY = 1455;
-    ctx.font = '500 16px "Jost", "Montserrat", sans-serif';
-    ctx.fillStyle = descColor;
-    if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '5px';
-    ctx.fillText(`${seguroFormato.toUpperCase()} · EAU DE PARFUM · 100% ORIGINAL`, width / 2, formatY);
-    if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '0px';
-
-    // E. BADGE / LLAMADO EDITORIAL
-    const badgeY = 1545;
-    ctx.font = '600 13px "Jost", "Montserrat", sans-serif';
-    ctx.fillStyle = accentColor;
-    if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '4px';
-    ctx.fillText('DISPONIBLE EN WWW.SIYASH.CL', width / 2, badgeY);
-    if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '0px';
-
-    // F. SEPARADOR HAIRLINE
-    const dividerY = 1635;
-    ctx.strokeStyle = frameColor;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(width / 2 - 40, dividerY);
-    ctx.lineTo(width / 2 + 40, dividerY);
-    ctx.stroke();
-
-    // G. PIE DE PÁGINA
-    const footerY = 1730;
-    ctx.font = '400 14px "Jost", "Montserrat", sans-serif';
-    ctx.fillStyle = (theme === 'ivory') ? 'rgba(0,0,0,0.6)' : 'rgba(255,255,255,0.45)';
-    if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '5px';
-    ctx.fillText(`@${handle.replace('@','').toUpperCase()} · DESPACHO A TODO CHILE`, width / 2, footerY);
-    if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '0px';
   }
+
+  // --------------------------------------------------------------------------
+  // LAYOUT 5: APOTHECARY / FICHA DE COLECCIÓN (Swiss/French Luxury Spec Grid)
+  // --------------------------------------------------------------------------
+  if (layout === 'apothecary') {
+    const pad = isPost ? 48 : 64;
+    SE.drawEditorialFrame(ctx, width, height, p, frameStyle === 'none' ? 'hairline' : frameStyle, pad);
+
+    const innerLeft = pad + (isPost ? 42 : 52);
+    const innerW = width - innerLeft * 2;
+
+    // Top bar: Logo left + Catalog code right
+    drawLogoMark(ctx, innerLeft, isPost ? 104 : 148, isPost ? 38 : 50, p, typo, 'left');
+    ctx.font = `500 ${isPost ? 11 : 13}px ${typo.sans}`;
+    ctx.fillStyle = p.muted;
+    SE.drawTrackedTextAligned(ctx, `N° ${(currentProduct && currentProduct.sku ? currentProduct.sku : '001').toUpperCase()}`, innerLeft + innerW, isPost ? 108 : 154, 3.5, 'right');
+
+    const topRuleY = isPost ? 142 : 204;
+    ctx.strokeStyle = p.hairline;
+    ctx.beginPath(); ctx.moveTo(innerLeft, topRuleY); ctx.lineTo(innerLeft + innerW, topRuleY); ctx.stroke();
+
+    // Bottle showcase
+    const boxH = isPost ? (hasBothPromo ? 355 : hasExtraPromo ? 385 : 420) : 720;
+    const boxW = isPost ? Math.min(460, innerW) : Math.min(640, innerW);
+    drawBottleInBox(ctx, (width - boxW) / 2, topRuleY + (isPost ? 24 : 46), boxW, boxH, p, displayStyle, false);
+
+    // Architectural Spec Table below bottle
+    let rowY = topRuleY + (isPost ? 24 : 46) + boxH + (isPost ? 28 : 54);
+    ctx.strokeStyle = p.hairline;
+    ctx.beginPath(); ctx.moveTo(innerLeft, rowY); ctx.lineTo(innerLeft + innerW, rowY); ctx.stroke();
+
+    // Row 1: Maison & Family
+    const r1Y = rowY + (isPost ? 32 : 44);
+    ctx.font = `600 ${isPost ? 12 : 15}px ${typo.sans}`;
+    ctx.fillStyle = p.kicker;
+    SE.drawTrackedTextAligned(ctx, `MAISON · ${marca}`, innerLeft, r1Y, 3.5, 'left');
+    ctx.font = `400 ${isPost ? 11 : 14}px ${typo.sans}`;
+    ctx.fillStyle = p.muted;
+    SE.drawTrackedTextAligned(ctx, `${formato} · ${family}`, innerLeft + innerW, r1Y, 2.5, 'right');
+
+    // Row 2: Fragrance Display Name
+    const r2Y = r1Y + (isPost ? 52 : 76);
+    ctx.font = `${typo.displayWeight} ${isPost ? 40 : 56}px ${typo.display}`;
+    ctx.fillStyle = p.title;
+    ctx.textAlign = 'left';
+    const singleTitle = SE.truncateLines(SE.wrapParagraphs(ctx, cleanedTitle, innerW), 1)[0] || cleanedTitle;
+    ctx.fillText(singleTitle, innerLeft, r2Y);
+
+    const midRuleY = r2Y + (isPost ? 24 : 36);
+    ctx.strokeStyle = p.hairline;
+    ctx.beginPath(); ctx.moveTo(innerLeft, midRuleY); ctx.lineTo(innerLeft + innerW, midRuleY); ctx.stroke();
+
+    // Row 3: Commercial Block (Price Comparison + Coupon)
+    SE.drawCommercialBlock(ctx, {
+      x: width / 2,
+      y: midRuleY + (isPost ? (hasBothPromo ? 46 : 62) : 92),
+      maxWidth: innerW,
+      align: 'center',
+      palette: p,
+      typo,
+      scale: isPost ? (hasBothPromo ? 0.86 : 0.96) : 1.15,
+      currentPrice: pricing.currentPrice,
+      compareActive: pricing.compareActive,
+      oldPrice: pricing.oldPrice,
+      coupon: pricing.coupon,
+      priceStyle
+    });
+
+    // Bottom footer
+    const fY = height - pad - (isPost ? 28 : 42);
+    ctx.font = `400 ${isPost ? 10.5 : 13}px ${typo.sans}`;
+    ctx.fillStyle = p.muted;
+    SE.drawTrackedText(ctx, `SIYASH.CL   ·   @${handle}   ·   100% ORIGINAL   ·   ENVÍOS A TODO CHILE`, width / 2, fY, 3);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // LAYOUTS 1, 3, 4: ATELIER CLÁSICO · GALERÍA PARISINA (ARCH) · PORTADA MAISON (POSTER)
+  // --------------------------------------------------------------------------
+  const pad = isPost ? 48 : 64;
+  SE.drawEditorialFrame(ctx, width, height, p, frameStyle, pad);
+
+  // Subtle Monumental Watermark for Arch & Poster
+  if (layout === 'poster') {
+    SE.drawWatermarkMonogram(ctx, width, height, p, typo, marca, isPost ? 410 : 660);
+  } else if (layout === 'arch') {
+    SE.drawWatermarkMonogram(ctx, width, height, p, typo, 'S', isPost ? 430 : 690);
+  }
+
+  // Masthead Logo + Subtitle
+  const headerY = isPost ? 96 : 148;
+  const logoH = isPost ? 46 : 66;
+  drawLogoMark(ctx, width / 2, headerY, logoH, p, typo, 'center');
+
+  const subHeaderY = headerY + logoH / 2 + (isPost ? 20 : 26);
+  ctx.font = `400 ${isPost ? 11 : 13}px ${typo.sans}`;
+  ctx.fillStyle = p.muted;
+  SE.drawTrackedText(ctx, 'HAUTE PARFUMERIE · SANTIAGO', width / 2, subHeaderY, isPost ? 5.2 : 6.2);
+
+  // Bottle showcase (dynamically sized to guarantee zero overlap when both compare + coupon are active!)
+  const isArch = (layout === 'arch');
+  const bottleMode = (layout === 'poster') ? 'seamless' : displayStyle;
+  let cardW, cardH, cardY;
+  if (isPost) {
+    cardH = hasBothPromo ? 320 : (hasExtraPromo ? 355 : 415);
+    cardW = isArch ? Math.round(cardH * 0.88) : Math.round(cardH * 1.02);
+    cardY = subHeaderY + 26;
+  } else {
+    cardH = hasBothPromo ? 640 : (hasExtraPromo ? 690 : 750);
+    cardW = isArch ? Math.round(cardH * 0.82) : 640;
+    cardY = subHeaderY + 54;
+  }
+  drawBottleInBox(ctx, (width - cardW) / 2, cardY, cardW, cardH, p, bottleMode, isArch);
+
+  // Editorial Typography Stack below bottle
+  let curY = cardY + cardH + (isPost ? 38 : 66);
+
+  // Brand / Maison
+  ctx.font = `600 ${isPost ? 13.5 : 17}px ${typo.sans}`;
+  ctx.fillStyle = p.kicker;
+  SE.drawTrackedText(ctx, marca, width / 2, curY, isPost ? 6.5 : 8);
+
+  // Fragrance Title
+  let titleSize = isPost ? (hasBothPromo ? 36 : 42) : 56;
+  ctx.font = `${typo.displayWeight} ${titleSize}px ${typo.display}`;
+  let titleLines = SE.truncateLines(SE.wrapParagraphs(ctx, cleanedTitle, isPost ? 780 : 840), 2);
+  ctx.fillStyle = p.title;
+  ctx.textAlign = 'center';
+  curY += isPost ? 44 : 66;
+  for (const l of titleLines) {
+    ctx.fillText(l, width / 2, curY);
+    curY += Math.round(titleSize * 1.08);
+  }
+
+  // Commercial Price Comparison + Coupon Block
+  const priceTopGap = isPost ? (hasBothPromo ? 26 : 36) : 56;
+  const blockScale = isPost ? (hasBothPromo ? 0.84 : (hasExtraPromo ? 0.92 : 1.0)) : 1.18;
+  const consumedH = SE.drawCommercialBlock(ctx, {
+    x: width / 2,
+    y: curY + priceTopGap,
+    maxWidth: isPost ? 800 : 860,
+    align: 'center',
+    palette: p,
+    typo,
+    scale: blockScale,
+    currentPrice: pricing.currentPrice,
+    compareActive: pricing.compareActive,
+    oldPrice: pricing.oldPrice,
+    coupon: pricing.coupon,
+    priceStyle
+  });
+
+  // Format & Footer (guaranteed safe spacing)
+  const footerY = height - pad - (isPost ? 30 : 48);
+  const sepY = footerY - (isPost ? 34 : 52);
+  const metaY = Math.min(sepY - (isPost ? 18 : 30), curY + priceTopGap + consumedH + (isPost ? 16 : 30));
+
+  if (metaY < sepY - 8) {
+    ctx.font = `500 ${isPost ? 11 : 14}px ${typo.sans}`;
+    ctx.fillStyle = p.muted;
+    SE.drawTrackedText(ctx, `${formato} · ${conc} · 100% ORIGINAL`, width / 2, metaY, isPost ? 4.2 : 5);
+  }
+
+  ctx.strokeStyle = p.hairline;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(width / 2 - (isPost ? 34 : 46), sepY);
+  ctx.lineTo(width / 2 + (isPost ? 34 : 46), sepY);
+  ctx.stroke();
+
+  ctx.font = `400 ${isPost ? 11.5 : 14}px ${typo.sans}`;
+  ctx.fillStyle = p.kicker;
+  SE.drawTrackedText(ctx, `SIYASH.CL   ·   @${handle}   ·   DESPACHO A TODO CHILE`, width / 2, footerY, isPost ? 3.5 : 4.5);
 }
 
 // Iniciar al cargar fuentes y DOM
 document.addEventListener('DOMContentLoaded', () => {
-  if (document.fonts) {
+  syncProductPriceDefaults(currentProduct);
+  if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(() => { renderStudio(); });
   } else {
     renderStudio();
